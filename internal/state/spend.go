@@ -17,17 +17,17 @@ type Charge struct {
 
 // ChargeOf returns the spend e records and the ticket it is charged to. The
 // events that close an attempt carry it — a proposal, a decomposition, a
-// failure, a retry — and ok is false for any other event, or one that records
+// failure, a retry, an interruption — and ok is false for any other event, or one that records
 // no spend. It is the one place the Event Log is read for spend: replay
 // charges through it, and so does every window a budget is checked over, so
 // the spend governor, the budgets and `aoa status` cannot disagree (ADR 017).
 func ChargeOf(e api.Event) (ticketID string, c Charge, ok bool) {
 	switch e.Type {
-	case api.ProposalSubmitted, api.TicketDecomposed, api.TicketFailed, api.WorkerRestarted:
+	case api.ProposalSubmitted, api.TicketDecomposed, api.TicketFailed, api.WorkerRestarted, api.WorkInterrupted:
 	default:
 		return "", Charge{}, false
 	}
-	// The four payloads share these keys; one decode reads them all.
+	// The five payloads share these keys; one decode reads them all.
 	var p struct {
 		TicketID string  `json:"ticket_id"`
 		Tokens   int     `json:"tokens"`

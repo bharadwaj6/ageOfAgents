@@ -167,7 +167,7 @@ func (a *Anthropic) Run(ctx context.Context, task Task) (Result, error) {
 			return spent(), fmt.Errorf("read response body: %w", err)
 		}
 		if resp.StatusCode != 200 {
-			return spent(), fmt.Errorf("anthropic api error: status %d: %s", resp.StatusCode, string(body))
+			return spent(), apiError("anthropic", resp.StatusCode, resp.Header.Get("Retry-After"), body)
 		}
 
 		var parsed anthropicResponse

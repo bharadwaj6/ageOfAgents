@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/bharadwaj6/ageOfAgents/internal/agent"
 	"github.com/bharadwaj6/ageOfAgents/internal/config"
+	"github.com/bharadwaj6/ageOfAgents/internal/orchestrator"
 	"github.com/bharadwaj6/ageOfAgents/internal/state"
 	"github.com/bharadwaj6/ageOfAgents/internal/worktree"
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
@@ -27,9 +31,16 @@ type progress struct {
 	pricing map[string]float64
 	s       *state.State
 	started map[string]time.Time // when each task's first attempt began
+	named   map[string]bool      // tasks whose title has been printed
 	spent0  float64              // what the run had cost before this process
-	events  chan api.Event
+	news    chan news
 	done    chan struct{}
+}
+
+// news is one thing to show: an event, or a line that no event stands for.
+type news struct {
+	event api.Event
+	line  string
 }
 
 // newProgress starts printing to out. before is what the log already holds, for
@@ -37,24 +48,30 @@ type progress struct {
 func newProgress(out io.Writer, before []api.Event, pricing map[string]float64) *progress {
 	p := &progress{
 		out: out, live: isTerminal(out), begin: time.Now(), pricing: pricing,
-		s: state.New(), started: map[string]time.Time{},
+		s: state.New(), started: map[string]time.Time{}, named: map[string]bool{},
 		// Sized so that a slow terminal never holds up the Event Log's lock.
-		events: make(chan api.Event, 4096), done: make(chan struct{}),
+		news: make(chan news, 4096), done: make(chan struct{}),
 	}
 	for _, e := range before {
 		p.apply(e)
 	}
+	clear(p.named) // by the process before this one
 	p.spent0 = p.s.Spend.CostUSD(pricing)
 	go p.loop()
 	return p
 }
 
 // observe is the ledger's append hook.
-func (p *progress) observe(e api.Event) { p.events <- e }
+func (p *progress) observe(e api.Event) { p.news <- news{event: e} }
+
+// waiting is told when the Scheduler starts to wait for an agent.
+func (p *progress) waiting(e *orchestrator.UnavailableError) {
+	p.news <- news{line: p.paint("33", "  ⏸ ") + waitLine(e) + " (Ctrl-C stops; `aoa do --resume` carries on later)"}
+}
 
 // close prints what is still queued and stops.
 func (p *progress) close() {
-	close(p.events)
+	close(p.news)
 	<-p.done
 }
 
@@ -64,25 +81,29 @@ func (p *progress) loop() {
 	defer tick.Stop()
 	for {
 		select {
-		case e, ok := <-p.events:
+		case n, ok := <-p.news:
 			if !ok {
-				p.clear()
+				p.erase()
 				return
 			}
-			if line := p.apply(e); line != "" {
-				p.clear()
+			line := n.line
+			if line == "" {
+				line = p.apply(n.event)
+			}
+			if line != "" {
+				p.erase()
 				fmt.Fprintln(p.out, line)
 				p.count()
 			}
 		case <-tick.C:
-			p.clear()
+			p.erase()
 			p.count()
 		}
 	}
 }
 
-// clear wipes the counting line, and count draws it again.
-func (p *progress) clear() {
+// erase wipes the counting line, and count draws it again.
+func (p *progress) erase() {
 	if p.live {
 		fmt.Fprintf(p.out, "\r\033[K")
 	}
@@ -131,6 +152,10 @@ func (p *progress) apply(e api.Event) string {
 	if len(e.Payload) > 0 && e.DecodePayload(&id) != nil {
 		return ""
 	}
+	before := ""
+	if t := p.s.Tickets[id.TicketID]; t != nil {
+		before = t.Agent
+	}
 	if err := p.s.Apply(e); err != nil {
 		return ""
 	}
@@ -144,11 +169,42 @@ func (p *progress) apply(e api.Event) string {
 	n := taskLabel(t)
 	switch e.Type {
 	case api.WorkStarted:
-		if _, again := p.started[t.ID]; again {
+		var w api.WorkStartedPayload
+		if e.DecodePayload(&w) != nil {
 			return ""
 		}
-		p.started[t.ID] = e.Timestamp
-		return p.paint("36", "  ▸ ") + n + " " + shortTitle(t.Title)
+		if _, again := p.started[t.ID]; !again {
+			p.started[t.ID] = e.Timestamp
+		}
+		// What is new about this attempt: the task, who does it, or that it goes on
+		// with work already begun. A plain retry has just been announced as one.
+		var parts []string
+		if !p.named[t.ID] {
+			p.named[t.ID] = true
+			parts = append(parts, shortTitle(t.Title))
+		}
+		who := agentList([]string{w.Agent}, "")
+		switch taken := before != "" && before != w.Agent; {
+		case taken && w.Resumed:
+			parts = append(parts, who+" carries on with the unfinished work")
+		case taken:
+			parts = append(parts, who+" takes over")
+		case w.Resumed:
+			parts = append(parts, "carrying on with the unfinished work")
+		}
+		if len(parts) == 0 {
+			return ""
+		}
+		return p.paint("36", "  ▸ ") + n + " " + strings.Join(parts, " — ")
+	case api.WorkInterrupted:
+		var w api.WorkInterruptedPayload
+		if e.DecodePayload(&w) != nil || w.Kind == api.InterruptStopped {
+			return "" // the user stopped it, and knows
+		}
+		if w.Kind == api.InterruptCrashed {
+			return p.paint("33", "  ↻ ") + n + " was cut off when aoa last died"
+		}
+		return p.paint("33", "  ⏸ ") + n + " " + holdLine(w.Agent, w.Kind, w.Until, w.Reason)
 	case api.WorkerRestarted, api.VerificationFailed:
 		return p.paint("33", "  ↻ ") + n + " " + plainReason(id.Reason) + " — trying again"
 	case api.TicketDecomposed:
@@ -224,6 +280,50 @@ func clock(d time.Duration) string {
 	}
 }
 
+// holdLine says in one line that an agent cannot be used, why, and until when.
+func holdLine(name string, kind api.InterruptKind, until time.Time, reason string) string {
+	line := agentList([]string{name}, "")
+	switch kind {
+	case api.InterruptLimit:
+		line += " reached its usage limit"
+	case api.InterruptSignedOut:
+		line += " is not signed in"
+		if cmd := agent.CLIPresetSignIn(name); cmd != "" {
+			line += " (run `" + cmd + "`)"
+		}
+	default:
+		line += " could not reach its model: " + shortTitle(reason)
+	}
+	if !until.IsZero() {
+		line += ", next try " + when(until)
+	}
+	return line
+}
+
+// waitLine says that no agent can be used, and when the first is tried again.
+func waitLine(e *orchestrator.UnavailableError) string {
+	names := slices.Sorted(maps.Keys(e.Holds))
+	return "waiting for " + agentList(names, " or ") + ", next try " + when(e.Until)
+}
+
+// when says a moment to come the way it is of use: how long until then when that
+// is minutes, and the time of day when it is longer.
+func when(t time.Time) string {
+	if d := time.Until(t); d < 10*time.Minute {
+		return "in " + clock(max(d, 0))
+	}
+	return "at " + clockTime(t)
+}
+
+// clockTime is a time of day, with its date unless that is today.
+func clockTime(t time.Time) string {
+	t = t.Local()
+	if t.Format(time.DateOnly) == time.Now().Format(time.DateOnly) {
+		return t.Format("15:04")
+	}
+	return t.Format("Mon 2 Jan 15:04")
+}
+
 // isTerminal reports whether w is a terminal rather than a file or a pipe.
 func isTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
@@ -252,7 +352,7 @@ func agentList(names []string, sep string) string {
 func agentLine(cfg config.Config) string {
 	line := agentList([]string{cfg.Backend}, "")
 	if len(cfg.FallbackBackends) > 0 {
-		line += ", with " + agentList(cfg.FallbackBackends, ", then ") + " to take over if it fails"
+		line += ", with " + agentList(cfg.FallbackBackends, ", then ") + " to take over if it fails or hits a limit"
 	}
 	return line
 }
@@ -360,6 +460,9 @@ func renderRun(v api.StatusView, ws workspace) string {
 			if t.Worktree != "" {
 				fmt.Fprintf(&b, "      its work so far: %s\n", ws.fromCheckout(t.Worktree))
 			}
+		}
+		for _, h := range v.AgentsHeld {
+			fmt.Fprintf(&b, "\n  %s\n", holdLine(h.Name, h.Kind, h.Until, h.Reason))
 		}
 		if landed > 0 {
 			fmt.Fprintf(&b, "\n  see it    git diff HEAD...%s\n  take it   git merge %s\n", g.Branch, g.Branch)

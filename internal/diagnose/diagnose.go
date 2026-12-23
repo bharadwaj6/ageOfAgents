@@ -315,7 +315,7 @@ func Classify(events []api.Event) Report {
 					record(p.Tree, p.TicketID, false)
 				}
 			}
-		case api.WorkerRestarted, api.TicketDecomposed:
+		case api.WorkerRestarted, api.WorkInterrupted, api.TicketDecomposed:
 			delete(running, e.TicketID()) // attempt ended; no longer in-flight
 		case api.RegressionEscaped:
 			var p api.RegressionEscapedPayload

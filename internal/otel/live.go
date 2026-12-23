@@ -194,6 +194,15 @@ func (l *Live) observe(e api.Event, live bool) {
 			}
 		}
 
+	case api.WorkerRestarted, api.WorkInterrupted:
+		t := l.tickets[e.TicketID()]
+		if t == nil || t.attempt == nil {
+			return
+		}
+		t.attempt.SetStatus(codes.Error, endedBecause(e))
+		t.attempt.End(endOpts()...)
+		t.attempt = nil
+
 	case api.VerificationFailed:
 		t := l.tickets[e.TicketID()]
 		if t == nil || t.attempt == nil {

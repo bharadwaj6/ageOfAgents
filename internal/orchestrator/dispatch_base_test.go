@@ -119,7 +119,7 @@ func TestDispatchDuringGateCutsFromVerifiedCommit(t *testing.T) {
 	// goroutine launched by an earlier pass would be.
 	h.submitGoal(t, "g2", "second change")
 	h.readyTicket(t, "g2", "g2-impl", "Implement: second change")
-	o.dispatch(ctx, dispatchJob{ticketID: "g2-impl", goalID: "g2", title: "Implement: second change", goalText: "second change", attempt: 1})
+	o.dispatch(ctx, dispatchJob{ticketID: "g2-impl", goalID: "g2", title: "Implement: second change", goalText: "second change", attempt: 1, agent: rec})
 
 	require.NoError(t, os.WriteFile(release, nil, 0o644))
 	require.NoError(t, <-done)

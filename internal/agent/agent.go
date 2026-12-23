@@ -20,6 +20,12 @@ type Task struct {
 	Attempt     int    // 1-based attempt number; >1 means a prior attempt failed the Gate
 	LastFailure string // verifier output from the prior attempt, empty on the first try
 	DepContext  string // summaries of already-merged dependencies, read from the Shared Log (ADR 006)
+	// Unfinished says why the attempt before this one stopped part way, when what
+	// it had done is still in Worktree, uncommitted, to be carried on from.
+	Unfinished string
+	// Started, when set, is called with the process ID of the harness a Backend
+	// launched, so that it can be found again if aoa itself dies.
+	Started func(pid int)
 }
 
 // Subtask is a child unit of work a Backend proposes when it decides a Task is

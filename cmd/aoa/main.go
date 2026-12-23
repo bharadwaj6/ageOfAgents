@@ -680,9 +680,9 @@ func cmdRun(args []string) error {
 	if cfg, cerr := config.Load(ws.configPath); cerr == nil && cfg.Budget.RequireRunBudget && runBudget.USD == 0 && runBudget.Tokens == 0 {
 		return &exitError{code: 2, err: fmt.Errorf("this workspace sets [budget] require_run_budget, so `aoa run` needs --max-usd or --max-tokens (nothing runs here unbudgeted)")}
 	}
-	// Cancel on SIGINT or SIGTERM in every run path: a signal must stop the
-	// running agent, not leave it unsupervised in its worktree (#217).
-	sigCtx, stopSig := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// Cancel on a signal in every run path: it must stop the running agent, not
+	// leave it unsupervised in its worktree (#217).
+	sigCtx, stopSig := untilStopped()
 	defer stopSig()
 	ctx := sigCtx
 
@@ -693,7 +693,9 @@ func cmdRun(args []string) error {
 	var live *otel.Live
 	start := func() error {
 		var err error
-		if o, err = buildOrchestrator(ws, led, runBudget); err != nil {
+		if o, err = buildOrchestrator(ws, led, runBudget, func(e *orchestrator.UnavailableError) {
+			fmt.Fprintln(os.Stderr, "aoa: "+waitLine(e))
+		}); err != nil {
 			return err
 		}
 		if !*otelLive {
@@ -780,6 +782,17 @@ func plural(n int, noun string) string {
 		return fmt.Sprintf("%d %s", n, noun)
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// untilStopped is a context that ends when the process is told to stop: by
+// Ctrl-C, by SIGTERM, or by its terminal closing, unless it was started to
+// outlive that (nohup).
+func untilStopped() (context.Context, context.CancelFunc) {
+	sigs := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		sigs = append(sigs, syscall.SIGHUP)
+	}
+	return signal.NotifyContext(context.Background(), sigs...)
 }
 
 // runEvery keeps the workspace converging on a fixed cadence: reconcile to
@@ -1276,7 +1289,7 @@ func cmdEval(args []string) error {
 			cfg.Backend = *backendName
 		}
 	})
-	backend, err := buildBackend(cfg)
+	backend, fallbacks, err := buildBackends(cfg)
 	if err != nil {
 		return err
 	}
@@ -1299,6 +1312,7 @@ func cmdEval(args []string) error {
 		MaxUsdPerGoal:    cfg.MaxUsdPerGoal,
 		Pricing:          cfg.Pricing,
 		Conventions:      conventions,
+		Fallbacks:        fallbacks,
 	}
 	if priceMap != nil {
 		limits.Pricing = priceMap
@@ -1682,8 +1696,9 @@ func readConventions(root, file string) (string, error) {
 }
 
 // buildOrchestrator wires the Scheduler for ws on led, the workspace's Event
-// Log. It preflights the backend, so a missing CLI fails here.
-func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget) (*orchestrator.Orchestrator, error) {
+// Log. It preflights the backend, so a missing CLI fails here. onWait is told when
+// it starts to wait for an agent (orchestrator.Options.OnWait).
+func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget, onWait func(*orchestrator.UnavailableError)) (*orchestrator.Orchestrator, error) {
 	cfg, err := config.Load(ws.configPath)
 	if err != nil {
 		return nil, err
@@ -1703,7 +1718,7 @@ func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget)
 		return nil, err
 	}
 	delivery.OwnTree = ws.isRun()
-	backend, err := buildBackend(cfg)
+	backend, fallbacks, err := buildBackends(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -1752,6 +1767,8 @@ func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget)
 		Pricing:            cfg.Pricing,
 		RetryBackoff:       backoff,
 		CrashLoopThreshold: cfg.CrashLoopThreshold,
+		Fallbacks:          fallbacks,
+		OnWait:             onWait,
 		// Termination gates; zero means "Scheduler default" (orchestrator.New).
 		StallTimeout:      stall,
 		AgentTimeout:      agentTimeout,
@@ -1894,24 +1911,22 @@ func warnInertGovernors(cfg config.Config, w io.Writer) {
 	fmt.Fprintf(w, "     Have the agent emit an ```%s fence to opt in, or use a backend that reports its own counts.\n", "aoa:usage")
 }
 
-func buildBackend(cfg config.Config) (agent.Backend, error) {
-	primary, err := buildBackendSingle(cfg.Backend, cfg)
+// buildBackends builds the configured agent and, in order, the ones that take
+// over from it (ADR 024).
+func buildBackends(cfg config.Config) (primary agent.Backend, fallbacks []agent.Backend, err error) {
+	primary, err = buildBackendSingle(cfg.Backend, cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	warnInertGovernors(cfg, os.Stderr)
-	if len(cfg.FallbackBackends) == 0 {
-		return primary, nil
-	}
-	backends := []agent.Backend{primary}
 	for _, fb := range cfg.FallbackBackends {
 		b, err := buildBackendSingle(fb, cfg)
 		if err != nil {
-			return nil, fmt.Errorf("invalid fallback backend %q: %w", fb, err)
+			return nil, nil, fmt.Errorf("invalid fallback backend %q: %w", fb, err)
 		}
-		backends = append(backends, b)
+		fallbacks = append(fallbacks, b)
 	}
-	return agent.NewFallbackBackend(backends...), nil
+	return primary, fallbacks, nil
 }
 
 // --- presentation ---------------------------------------------------------

@@ -184,16 +184,16 @@ func TestCLIRunChargesEnvelopeDespiteStderr(t *testing.T) {
 	}
 }
 
-// defaultRunner must hand back stdout and stderr apart: merging them is what
+// runCLI must hand back stdout and stderr apart: merging them is what
 // made one stderr line invalidate the envelope.
 func TestDefaultRunnerSeparatesStderr(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh on PATH")
 	}
-	stdout, stderr, err := defaultRunner(context.Background(), t.TempDir(), "sh", "-c",
+	stdout, stderr, err := runCLI(context.Background(), nil, t.TempDir(), "sh", "-c",
 		`echo '{"result":"ok","usage":{"total_tokens":7}}'; echo warning >&2`)
 	if err != nil {
-		t.Fatalf("defaultRunner: %v", err)
+		t.Fatalf("runCLI: %v", err)
 	}
 	if _, tokens, _, _ := parseCLIOutput(stdout, stderr); tokens != 7 {
 		t.Errorf("tokens = %d, want 7 (stdout %q, stderr %q)", tokens, stdout, stderr)

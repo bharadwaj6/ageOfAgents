@@ -190,6 +190,46 @@ func (r *Repo) AddWorktreeFrom(ctx context.Context, dest, branch, base string) (
 	return &Worktree{Path: dest, Branch: branch}, nil
 }
 
+// OpenWorktree returns the worktree already at path, for an attempt that carries
+// on in it. It fails when there is none, or when no branch is checked out in it.
+func (r *Repo) OpenWorktree(ctx context.Context, path string) (*Worktree, error) {
+	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+		return nil, fmt.Errorf("open worktree: %w", err)
+	}
+	branch, err := gitStdout(ctx, path, "symbolic-ref", "--short", "HEAD")
+	if err != nil {
+		return nil, fmt.Errorf("open worktree %s: %w", path, err)
+	}
+	// Whoever worked here is gone, so a lock still held is one it died with.
+	lock, err := gitStdout(ctx, path, "rev-parse", "--path-format=absolute", "--git-path", "index.lock")
+	if err != nil {
+		return nil, fmt.Errorf("open worktree %s: %w", path, err)
+	}
+	if err := os.Remove(strings.TrimSpace(lock)); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("open worktree %s: %w", path, err)
+	}
+	return &Worktree{Path: path, Branch: strings.TrimSpace(branch)}, nil
+}
+
+// Dirty reports whether the worktree holds changes that are not committed.
+func (w *Worktree) Dirty(ctx context.Context) (bool, error) {
+	return (&Repo{Dir: w.Path}).Dirty(ctx)
+}
+
+// Ahead reports whether the worktree's branch has commits that base does not,
+// and names its latest: an agent may commit its work itself.
+func (w *Worktree) Ahead(ctx context.Context, base string) (head string, ahead bool, err error) {
+	out, err := gitStdout(ctx, w.Path, "rev-list", "--count", base+"..HEAD")
+	if err != nil {
+		return "", false, err
+	}
+	if strings.TrimSpace(out) == "0" {
+		return "", false, nil
+	}
+	head, err = gitStdout(ctx, w.Path, "rev-parse", "HEAD")
+	return strings.TrimSpace(head), err == nil, err
+}
+
 // AddDetached creates a worktree at dest with ref's commit checked out and no
 // branch. A dest whose directory was deleted behind git's back is created again.
 func (r *Repo) AddDetached(ctx context.Context, dest, ref string) error {
@@ -243,6 +283,7 @@ func (r *Repo) CommitAll(ctx context.Context, msg string) (sha string, changed b
 // commitDir stages everything in dir and commits, reporting whether anything
 // changed.
 func commitDir(ctx context.Context, dir, msg string) (sha string, changed bool, err error) {
+	ctx = context.WithoutCancel(ctx) // quick, and a git killed half way leaves its lock behind
 	if _, err := git(ctx, dir, "add", "-A"); err != nil {
 		return "", false, err
 	}
@@ -274,6 +315,7 @@ func commitDir(ctx context.Context, dir, msg string) (sha string, changed bool, 
 // mergequeue.Queue restores the pre-merge HEAD with ResetHard, which subsumes
 // what an abort would have done and reports its own failure as an error.
 func (r *Repo) Merge(ctx context.Context, branch, msg string) (sha string, err error) {
+	ctx = context.WithoutCancel(ctx) // quick, and a git killed half way leaves its lock behind
 	if _, err := git(ctx, r.Dir, "merge", "--no-ff", "--no-edit", "-m", msg, branch); err != nil {
 		return "", err
 	}
@@ -302,8 +344,11 @@ func (r *Repo) ChangedFiles(ctx context.Context, branch string) ([]string, error
 }
 
 // ResetHard moves the integration branch back to sha, discarding any changes.
-// Used by the merge queue to roll back a merge that failed verification.
+// Used by the merge queue to roll back a merge that failed verification. It goes
+// through even when ctx is cancelled: a run stopped while the Gate is at work
+// must not leave the merge it was judging behind.
 func (r *Repo) ResetHard(ctx context.Context, sha string) error {
+	ctx = context.WithoutCancel(ctx)
 	_, err := git(ctx, r.Dir, "reset", "--hard", sha)
 	return err
 }

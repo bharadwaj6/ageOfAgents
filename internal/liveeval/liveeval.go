@@ -123,11 +123,15 @@ type Limits struct {
 	MaxUsdPerGoal    float64
 	Pricing          map[string]float64
 	Conventions      string
+	Fallbacks        []agent.Backend // who takes over from the Backend under test; none keeps the harness pinned
 }
 
 // Run executes one eval task end to end and reports what happened.
 func Run(ctx context.Context, backend agent.Backend, baseDir string, t Task, lim Limits) (Report, error) {
 	rep := Report{Task: t.Name, Backend: backend.Name()}
+	for _, b := range lim.Fallbacks {
+		rep.Backend += " -> " + b.Name()
+	}
 
 	repo := worktree.OpenRepo(t.RepoDir)
 	led, err := ledger.Open(filepath.Join(baseDir, "events.jsonl"))
@@ -156,6 +160,7 @@ func Run(ctx context.Context, backend agent.Backend, baseDir string, t Task, lim
 		MaxUsdPerGoal:    lim.MaxUsdPerGoal,
 		Pricing:          lim.Pricing,
 		Conventions:      lim.Conventions,
+		Fallbacks:        lim.Fallbacks,
 	})
 
 	ev, err := api.NewEvent(api.GoalSubmitted, "human", api.GoalSubmittedPayload{GoalID: "g-eval", Text: t.Goal})

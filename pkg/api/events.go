@@ -49,6 +49,11 @@ const (
 	WorkerStalled EventType = "WorkerStalled"
 	// WorkerRestarted: a stalled worker's ticket was reset for a fresh attempt.
 	WorkerRestarted EventType = "WorkerRestarted"
+	// WorkInterrupted: an attempt stopped part way for a reason that says nothing
+	// about the task: its agent became unusable, or aoa itself was stopped or
+	// died (ADR 024). It is not counted against the ticket, and what it had done
+	// is kept for the next attempt to carry on from.
+	WorkInterrupted EventType = "WorkInterrupted"
 	// ApprovalRequested: a proposal passed the Gate (dry-run) and is parked for a
 	// human decision before it may merge (optional human-in-the-loop gate, ADR 008).
 	ApprovalRequested EventType = "ApprovalRequested"
@@ -216,12 +221,21 @@ type WorkStartedPayload struct {
 	TicketID string `json:"ticket_id"`
 	Worker   string `json:"worker"`
 	Worktree string `json:"worktree"`
+	Agent    string `json:"agent,omitempty"`   // the Backend doing the work
+	Resumed  bool   `json:"resumed,omitempty"` // Worktree still holds an interrupted attempt's work
 }
 
 // HeartbeatPayload accompanies [Heartbeat].
 type HeartbeatPayload struct {
 	TicketID string `json:"ticket_id"`
 	Worker   string `json:"worker"`
+	// PID and Started name the harness process, on the Heartbeat sent when it
+	// starts: a process outlives an aoa that is killed, and must be stopped
+	// before anyone else works in its worktree. Started is the system's own
+	// rendering of the start time, since a PID alone may be another process by
+	// then.
+	PID     int    `json:"pid,omitempty"`
+	Started string `json:"started,omitempty"`
 }
 
 // ProposalSubmittedPayload accompanies [ProposalSubmitted].
@@ -302,6 +316,41 @@ type TicketFailedPayload struct {
 type WorkerStalledPayload struct {
 	TicketID string `json:"ticket_id"`
 	Worker   string `json:"worker"`
+}
+
+// InterruptKind says why an attempt was interrupted.
+type InterruptKind string
+
+const (
+	// InterruptLimit: the agent reached its usage limit.
+	InterruptLimit InterruptKind = "limit"
+	// InterruptSignedOut: the agent is not signed in, or its key was refused.
+	InterruptSignedOut InterruptKind = "signed_out"
+	// InterruptOutage: the agent could not reach its model, or the model could
+	// not take the work: no network, an overloaded or failing service.
+	InterruptOutage InterruptKind = "outage"
+	// InterruptStopped: aoa was told to stop.
+	InterruptStopped InterruptKind = "stopped"
+	// InterruptCrashed: the aoa process running the attempt died. Recorded by the
+	// next one.
+	InterruptCrashed InterruptKind = "crashed"
+)
+
+// WorkInterruptedPayload accompanies [WorkInterrupted].
+type WorkInterruptedPayload struct {
+	TicketID string        `json:"ticket_id"`
+	Worker   string        `json:"worker"`
+	Agent    string        `json:"agent,omitempty"` // the Backend that was doing the work
+	Kind     InterruptKind `json:"kind"`
+	Reason   string        `json:"reason,omitempty"`   // what the agent said
+	Worktree string        `json:"worktree,omitempty"` // where the unfinished work is, when there is any
+	// Until is when Agent is tried again, for any ticket. Zero when the agent is
+	// not what stopped the work, and for InterruptSignedOut, which lasts until aoa
+	// is started again.
+	Until   time.Time `json:"until,omitzero"`
+	Tokens  int       `json:"tokens,omitempty"`   // LLM tokens the attempt consumed (0 when unknown)
+	Model   string    `json:"model,omitempty"`    // model that consumed them, for per-model cost
+	CostUSD float64   `json:"cost_usd,omitempty"` // cost the harness reported for the attempt (0 when it reports none)
 }
 
 // WorkerRestartedPayload accompanies [WorkerRestarted]. Tokens/Model charge a

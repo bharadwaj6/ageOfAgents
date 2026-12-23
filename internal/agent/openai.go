@@ -189,7 +189,7 @@ func (o *OpenAI) Run(ctx context.Context, task Task) (Result, error) {
 		}
 
 		if resp.StatusCode != 200 {
-			return spent(), fmt.Errorf("openai api error: status %d: %s", resp.StatusCode, string(body))
+			return spent(), apiError("openai", resp.StatusCode, resp.Header.Get("Retry-After"), body)
 		}
 
 		var parsed openAIResponse

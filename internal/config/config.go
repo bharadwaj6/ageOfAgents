@@ -173,8 +173,9 @@ type Config struct {
 	// built-in of the same name, which is how a preset's flags get corrected
 	// without waiting for a release.
 	Backends map[string]BackendConfig `toml:"backends"`
-	// FallbackBackends specifies an ordered list of backend IDs to try if the
-	// primary Backend fails (e.g., rate limits or API errors).
+	// FallbackBackends lists, in order, the backends that take a task over from
+	// the primary one: when it cannot be used (a usage limit, an outage, signed
+	// out), and when it has failed the task twice (ADR 024).
 	FallbackBackends []string `toml:"fallback_backends"`
 	// Delivery says where verified work goes: the local branch, or a pull
 	// request per Goal (ADR 016).

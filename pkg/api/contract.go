@@ -106,7 +106,8 @@ const (
 // is not settled. An empty workspace is settled, with an empty Goals list.
 //
 // Goals are listed in submission order (the seq of their GoalSubmitted event).
-// Budget is present only when a day budget is configured.
+// Budget is present only when a day budget is configured, and AgentsHeld only
+// while some agent cannot be used.
 type StatusView struct {
 	Schema     int            `json:"schema"`
 	LastSeq    int            `json:"last_seq"`
@@ -115,6 +116,18 @@ type StatusView struct {
 	Totals     StatusTotals   `json:"totals"`
 	MergeQueue MergeQueueView `json:"merge_queue"`
 	Budget     *BudgetView    `json:"budget,omitempty"`
+	AgentsHeld []AgentHeld    `json:"agents_held,omitempty"`
+}
+
+// AgentHeld is an agent the Scheduler gives no work for now (ADR 024). Kind says
+// why, as in [WorkInterruptedPayload], and Reason is what the agent said. Until is
+// when it is tried again, and is omitted for one that is signed out: that lasts
+// until aoa is started again.
+type AgentHeld struct {
+	Name   string        `json:"name"`
+	Kind   InterruptKind `json:"kind"`
+	Reason string        `json:"reason,omitempty"`
+	Until  time.Time     `json:"until,omitzero"`
 }
 
 // BudgetView is the workspace's day budget ([budget] in aoa.toml) as the
@@ -244,8 +257,9 @@ const (
 // and the Branch the ones that landed are on. Partial success is outcome failed
 // with the landed tasks on the branch all the same.
 //
-// Interrupted is true when tasks are still unfinished: a signal or a spending
-// limit stopped the run, and `aoa do --resume` carries on with it.
+// Interrupted is true when tasks are still unfinished, and Reason says why: a
+// signal or a spending limit stopped the run, or no agent can be used for hours.
+// `aoa do --resume` carries on with it.
 type DoResult struct {
 	Schema      int      `json:"schema"`
 	RunID       string   `json:"run_id"`
@@ -253,6 +267,7 @@ type DoResult struct {
 	Base        string   `json:"base"`
 	Check       string   `json:"check,omitempty"`
 	Interrupted bool     `json:"interrupted,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
 	Goal        GoalView `json:"goal"`
 }
 
@@ -297,6 +312,8 @@ type TicketView struct {
 	Unchecked bool `json:"unchecked,omitempty"`
 	// CostUSD is what its attempts cost, priced as in [GoalView].
 	CostUSD float64 `json:"cost_usd"`
+	// Agent is the Backend that made its latest attempt, omitted before the first.
+	Agent string `json:"agent,omitempty"`
 }
 
 // StatusTotals sums a [StatusView] across every Goal. Tokens and CostUSD are

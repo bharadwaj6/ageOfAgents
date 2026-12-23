@@ -16,11 +16,11 @@ func TestDefaultRunnerReportsCancellationOfAGracefulAgent(t *testing.T) {
 	time.AfterFunc(200*time.Millisecond, cancel)
 
 	start := time.Now()
-	_, _, err := defaultRunner(ctx, t.TempDir(), "sh", "-c", `trap 'exit 0' TERM; sleep 30 & wait`)
+	_, _, err := runCLI(ctx, nil, t.TempDir(), "sh", "-c", `trap 'exit 0' TERM; sleep 30 & wait`)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want it to wrap context.Canceled", err)
 	}
 	if d := time.Since(start); d > 10*time.Second {
-		t.Fatalf("defaultRunner took %v to return after cancel", d)
+		t.Fatalf("runCLI took %v to return after cancel", d)
 	}
 }

@@ -484,7 +484,7 @@ const eventTone = {
   Merged: "ev-ok", VerificationPassed: "ev-ok", ApprovalGranted: "ev-ok", Delivered: "ev-ok",
   VerificationFailed: "ev-bad", TicketFailed: "ev-bad", ApprovalDenied: "ev-bad", DeliveryFailed: "ev-bad",
   GoalBudgetExceeded: "ev-bad", GoalCancelled: "ev-bad", RegressionEscaped: "ev-bad",
-  ApprovalRequested: "ev-warn", WorkerStalled: "ev-warn", WorkerRestarted: "ev-warn", GoalAmended: "ev-warn",
+  ApprovalRequested: "ev-warn", WorkerStalled: "ev-warn", WorkerRestarted: "ev-warn", WorkInterrupted: "ev-warn", GoalAmended: "ev-warn",
   WorkStarted: "ev-run", ProposalSubmitted: "ev-run", TicketClaimed: "ev-run",
 };
 
@@ -496,7 +496,9 @@ function summarize(e) {
     case "TicketCreated": return p.title + (p.depends_on && p.depends_on.length ? ` (after ${p.depends_on.join(", ")})` : "");
     case "TicketDecomposed": return `split into ${(p.children || []).length} tasks`;
     case "TicketClaimed": return `claimed by ${p.worker}`;
-    case "WorkStarted": return `${p.worker} in ${p.worktree}`;
+    case "WorkStarted": return `${p.agent || p.worker} ${p.resumed ? "carries on" : ""} in ${p.worktree}`.replace("  ", " ");
+    case "WorkInterrupted":
+      return [`${p.agent || p.worker}: ${p.reason || p.kind}`, p.until ? `held until ${new Date(p.until).toLocaleTimeString()}` : ""].filter(Boolean).join(" · ");
     case "ProposalSubmitted":
       return [p.summary || `commit ${shortSha(p.commit)}`, p.tokens ? `${fmtInt(p.tokens)} tokens` : "", p.model].filter(Boolean).join(" · ");
     case "VerificationPassed": return "Gate passed" + (p.tree ? ` on tree ${shortSha(p.tree)}` : "");

@@ -9,6 +9,8 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+
+	"github.com/bharadwaj6/ageOfAgents/internal/proc"
 )
 
 // Command is an argv to execute; Command[0] is the program.
@@ -77,6 +79,7 @@ func (v Verifier) Run(ctx context.Context, dir string) Result {
 			cmd = exec.CommandContext(ctx, c[0], c[1:]...)
 			cmd.Dir = dir
 		}
+		proc.Group(cmd) // a test runner's own children stop with it
 		b, err := cmd.CombinedOutput()
 		out.Write(b)
 		if err != nil {

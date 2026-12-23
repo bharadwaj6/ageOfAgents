@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
 )
@@ -1084,4 +1087,69 @@ func TestDeliveryFailedSeqTracksDeliveryError(t *testing.T) {
 	if g := b.fold().Goals["g1"]; g.DeliveryError != "" || g.DeliveryFailedSeq != 0 {
 		t.Errorf("after delivery DeliveryError/Seq = %q/%d, want cleared", g.DeliveryError, g.DeliveryFailedSeq)
 	}
+}
+
+// An interruption gives the attempt back and keeps what the task knows; the hold
+// it puts on the agent is the log's, whoever reads it.
+func TestWorkInterruptedReplays(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	var log []api.Event
+	add := func(typ api.EventType, payload any) {
+		e, err := api.NewEvent(typ, "t", payload)
+		require.NoError(t, err)
+		e.Seq, e.Timestamp = len(log)+1, now
+		log = append(log, e)
+	}
+	fold := func() *State {
+		s, err := Fold(log)
+		require.NoError(t, err)
+		return s
+	}
+	begin := func(agent, path string) {
+		add(api.TicketClaimed, api.TicketClaimedPayload{TicketID: "t", Worker: "w"})
+		add(api.WorkStarted, api.WorkStartedPayload{TicketID: "t", Worker: "w", Worktree: path, Agent: agent})
+	}
+	add(api.GoalSubmitted, api.GoalSubmittedPayload{GoalID: "g", Text: "g"})
+	add(api.TicketCreated, api.TicketCreatedPayload{TicketID: "t", GoalID: "g", Title: "t"})
+	add(api.TicketReady, api.TicketReadyPayload{TicketID: "t"})
+	begin("a", "/wt/1")
+	add(api.ProposalSubmitted, api.ProposalSubmittedPayload{TicketID: "t", Worker: "w", Commit: "c"})
+	add(api.VerificationFailed, api.VerificationFailedPayload{TicketID: "t", Worker: "w", Reason: "red", Output: "why"})
+	begin("a", "/wt/2")
+	add(api.Heartbeat, api.HeartbeatPayload{TicketID: "t", Worker: "w", PID: 42, Started: "then"})
+
+	s := fold()
+	require.Equal(t, 42, s.Tickets["t"].AgentPID)
+	require.Equal(t, "/wt/2", s.Tickets["t"].Checkout)
+	require.Equal(t, 1, s.Tickets["t"].AgentFailures)
+
+	until := now.Add(time.Hour)
+	add(api.WorkInterrupted, api.WorkInterruptedPayload{TicketID: "t", Worker: "w", Agent: "a", Kind: api.InterruptLimit, Until: until, Worktree: "/wt/2", Tokens: 7})
+	s = fold()
+	tk := s.Tickets["t"]
+	require.Equal(t, StatusReady, tk.Status)
+	require.Equal(t, 1, tk.Attempts, "only the rejected attempt counts")
+	require.Equal(t, 7, tk.TokensSpent)
+	require.Equal(t, "why", tk.LastFailOutput, "the next attempt still learns from the last failure")
+	require.Equal(t, 1, tk.SameFailCount)
+	require.Equal(t, "/wt/2", tk.Checkout)
+	require.Zero(t, tk.AgentPID)
+	require.NotNil(t, s.AgentHeld("a", 0, now))
+	require.Nil(t, s.AgentHeld("a", 0, until), "the hold ends by itself")
+	require.Nil(t, s.AgentHeld("b", 0, now))
+
+	// Signed out: held for the rest of the run that found it so.
+	begin("b", "/wt/2")
+	require.Zero(t, fold().Tickets["t"].AgentFailures, "a new agent starts with a clean slate")
+	add(api.WorkInterrupted, api.WorkInterruptedPayload{TicketID: "t", Worker: "w", Agent: "b", Kind: api.InterruptSignedOut})
+	s = fold()
+	require.NotNil(t, s.AgentHeld("b", len(log)-1, now.AddDate(1, 0, 0)))
+	require.Nil(t, s.AgentHeld("b", len(log), now), "a run started since may ask it again")
+	begin("b", "/wt/3")
+	add(api.ProposalSubmitted, api.ProposalSubmittedPayload{TicketID: "t", Worker: "w", Commit: "c"})
+	require.Nil(t, fold().AgentHeld("b", 0, now), "it works, so it is signed in")
+
+	// A stop holds nobody, and merging lets go of the worktree.
+	add(api.Merged, api.MergedPayload{TicketID: "t", Worker: "w", Commit: "m"})
+	require.Empty(t, fold().Tickets["t"].Checkout)
 }
