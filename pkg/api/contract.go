@@ -271,6 +271,46 @@ type DoResult struct {
 	Goal        GoalView `json:"goal"`
 }
 
+// How a branch fared in [CombineResult].
+const (
+	CombineIn       = "combined"    // it is on the new branch
+	CombineConflict = "conflict"    // it does not merge
+	CombineBreaks   = "breaks"      // it merges, and then the check fails
+	CombineEmpty    = "nothing_new" // all of it was there already
+)
+
+// CombineResult is what `aoa combine --json` prints. Base is the commit the
+// branches were merged onto, and Check the command that had to pass, empty when
+// there was none. Branch is the new local branch with the ones that work, omitted
+// when there is nothing on it. Branches are in the order they were named.
+type CombineResult struct {
+	Schema   int              `json:"schema"`
+	Base     string           `json:"base"`
+	Check    string           `json:"check,omitempty"`
+	Branch   string           `json:"branch,omitempty"`
+	Branches []CombinedBranch `json:"branches"`
+}
+
+// CombinedBranch is one branch named to `aoa combine`, and the commit it was at.
+//
+// Status is one of the Combine constants. For a conflict, Files are the ones in
+// conflict and With the branches already in that changed them too, empty when it
+// was the base that did. For one that breaks, Output is the end of what the check
+// printed, and With the branches that were in already, provided the check passes
+// with this one alone: it is empty when the branch is broken by itself.
+//
+// Uncommitted is true when the branch's worktree holds changes that are not
+// committed, which are not included.
+type CombinedBranch struct {
+	Name        string   `json:"name"`
+	Commit      string   `json:"commit"`
+	Status      string   `json:"status"`
+	With        []string `json:"with,omitempty"`
+	Files       []string `json:"files,omitempty"`
+	Output      string   `json:"output,omitempty"`
+	Uncommitted bool     `json:"uncommitted,omitempty"`
+}
+
 // GraphView is the shape of a Goal's task graph: MaxDepth is the deepest
 // decomposition level reached (0 when nothing was decomposed) and MaxFanOut the
 // most children any one task was split into.

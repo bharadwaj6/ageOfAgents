@@ -170,10 +170,8 @@ func startRun(ctx context.Context, top string, tasks []string, o doOptions, out 
 			err = errors.Join(err, discardRun(repo, ws))
 		}
 	}()
-	// The directory ignores itself, so git shows nothing new in the checkout and
-	// no file of the user's is edited to make it so.
-	if err := os.WriteFile(filepath.Join(top, ".aoa", ".gitignore"), []byte("*\n"), 0o644); err != nil {
-		return ws, fmt.Errorf("ignore .aoa: %w", err)
+	if err := makeAoaDir(top); err != nil {
+		return ws, err
 	}
 	if err := cfg.Save(ws.configPath); err != nil {
 		return ws, err
@@ -184,7 +182,7 @@ func startRun(ctx context.Context, top string, tasks []string, o doOptions, out 
 
 	fmt.Fprintf(out, "%s · %s\n", plural(len(tasks), "task"), agentLine(cfg))
 	fmt.Fprintf(out, "from %s\n", baseLine(ctx, repo, base))
-	if err := checkBase(ctx, cfg, ws, out); err != nil {
+	if err := checkBase(ctx, cfg, filepath.Join(ws.root, treeDir), "no agent was started", out); err != nil {
 		return ws, err
 	}
 
@@ -198,23 +196,16 @@ func startRun(ctx context.Context, top string, tasks []string, o doOptions, out 
 // runConfig is the settings a run uses: the repository's own aoa.toml when it
 // has one, then what aoa finds out for itself, then the flags.
 func runConfig(top, base string, o doOptions) (config.Config, error) {
-	cfg := config.Default()
-	cfg.Backend, cfg.Verify = "", nil
-	own := fileExists(filepath.Join(top, config.FileName))
+	cfg, own, err := ownConfig(top)
+	if err != nil {
+		return cfg, err
+	}
 	if own {
-		loaded, err := config.Load(filepath.Join(top, config.FileName))
-		if err != nil {
-			return cfg, err
-		}
-		cfg = loaded
 		if cfg.ConventionsFile != "" {
 			cfg.ConventionsFile = resolve(top, cfg.ConventionsFile)
 		}
 		if cfg.Backend == "mock" {
 			cfg.Backend = "" // what `aoa init` writes before anyone has chosen
-		}
-		if reflect.DeepEqual(cfg.Verify, config.Default().Verify) {
-			cfg.Verify = nil // not set in the file, or the same as is found for Go
 		}
 	}
 	cfg.Repo = treeDir
@@ -235,18 +226,8 @@ func runConfig(top, base string, o doOptions) (config.Config, error) {
 		cfg.Backend, cfg.FallbackBackends = ready[0], ready[1:]
 	}
 
-	switch {
-	case o.noCheck && o.check != "":
-		return cfg, &exitError{code: 2, err: fmt.Errorf("--check and --no-check contradict each other")}
-	case o.noCheck:
-		cfg.Verify = nil
-	case o.check != "":
-		cfg.Verify = [][]string{shellCommand(o.check)}
-	case cfg.Verify == nil:
-		cfg.Verify, _ = detectGate(top)
-	}
-	if cfg.Verify == nil {
-		cfg.Verify = [][]string{} // "nothing to run", where nil means "use the default"
+	if err := chooseCheck(&cfg, top, o); err != nil {
+		return cfg, err
 	}
 	if o.parallel > 0 {
 		cfg.Concurrency = o.parallel
@@ -257,6 +238,57 @@ func runConfig(top, base string, o doOptions) (config.Config, error) {
 		cfg.MaxAttempts = 3
 	}
 	return cfg, nil
+}
+
+// chooseCheck settles what has to pass before a change is accepted: what the
+// flags say, else the repository's own aoa.toml, else what its files tell.
+func chooseCheck(cfg *config.Config, top string, o doOptions) error {
+	switch {
+	case o.noCheck && o.check != "":
+		return &exitError{code: 2, err: fmt.Errorf("--check and --no-check contradict each other")}
+	case o.noCheck:
+		cfg.Verify = nil
+	case o.check != "":
+		cfg.Verify = [][]string{shellCommand(o.check)}
+	case cfg.Verify == nil:
+		cfg.Verify, _ = detectGate(top)
+	}
+	if cfg.Verify == nil {
+		cfg.Verify = [][]string{} // "nothing to run", where nil means "use the default"
+	}
+	return nil
+}
+
+// ownConfig is the settings in top's aoa.toml, or the defaults when it has none,
+// with the agent and the check left empty where nobody has chosen them.
+func ownConfig(top string) (cfg config.Config, own bool, err error) {
+	path := filepath.Join(top, config.FileName)
+	if !fileExists(path) {
+		cfg = config.Default()
+		cfg.Backend, cfg.Verify = "", nil
+		return cfg, false, nil
+	}
+	if cfg, err = config.Load(path); err != nil {
+		return cfg, true, err
+	}
+	if reflect.DeepEqual(cfg.Verify, config.Default().Verify) {
+		cfg.Verify = nil // not set in the file, or the same as is found for Go
+	}
+	return cfg, true, nil
+}
+
+// makeAoaDir makes sure top has the directory aoa keeps its own things in. It
+// ignores itself, so git shows nothing new in the checkout and no file of the
+// user's is edited to make it so.
+func makeAoaDir(top string) error {
+	dir := filepath.Join(top, ".aoa")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("*\n"), 0o644); err != nil {
+		return fmt.Errorf("ignore .aoa: %w", err)
+	}
+	return nil
 }
 
 // agentNames turns "claude,codex" into backend names. "claude" is what the
@@ -289,6 +321,10 @@ func noAgentError(signedOut []string) error {
 	}
 	return errors.New("no coding agent found — install Claude Code (https://claude.com/claude-code) or Codex (https://developers.openai.com/codex) and sign in, or name another with --agent")
 }
+
+// asTyped is a check's command the way the user gave it, without the shell that
+// shellCommand put around it.
+func asTyped(line string) string { return strings.TrimPrefix(line, "sh -c ") }
 
 // shellCommand runs a command line the way the user would type it.
 func shellCommand(line string) []string {
@@ -359,18 +395,19 @@ func discardRun(repo *worktree.Repo, ws workspace) error {
 // baseOutputLines is how much of a failing check `aoa do` shows.
 const baseOutputLines = 25
 
-// checkBase runs the run's checks on the code as it is, before any agent
-// starts. A check that already fails would reject every task, whatever the
-// agents did, after they had all been paid for.
-func checkBase(ctx context.Context, cfg config.Config, ws workspace, out io.Writer) error {
+// checkBase runs the checks on the code as it is, in tree, before anything else
+// starts. A check that already fails would reject every change, whatever was in
+// it, after all of them had been paid for. nothing says what therefore did not
+// happen.
+func checkBase(ctx context.Context, cfg config.Config, tree, nothing string, out io.Writer) error {
 	if len(cfg.Verify) == 0 {
-		fmt.Fprintf(out, "UNCHECKED: no test command to run, so tasks land untested (name one with --check \"...\")\n\n")
+		fmt.Fprintf(out, "UNCHECKED: no test command to run, so nothing is tested (name one with --check \"...\")\n\n")
 		return nil
 	}
-	line := gateString(cfg.Verify)
+	line := asTyped(gateString(cfg.Verify))
 	fmt.Fprintf(out, "checking that `%s` passes before any change ... ", line)
 	v := verify.Verifier{Commands: verify.ToCommands(cfg.Verify), Sandbox: cfg.Sandbox, Image: cfg.SandboxImage}
-	res := v.Run(ctx, filepath.Join(ws.root, treeDir))
+	res := v.Run(ctx, tree)
 	if ctx.Err() != nil {
 		fmt.Fprintln(out, "stopped")
 		return &exitError{code: exitInterrupted, err: errors.New("stopped before any agent started")}
@@ -380,10 +417,10 @@ func checkBase(ctx context.Context, cfg config.Config, ws workspace, out io.Writ
 		return nil
 	}
 	fmt.Fprintf(out, "no\n\n")
-	return fmt.Errorf("no agent was started: `%s` fails on your last commit, so no change could pass it.\n\n%s\n\n"+
+	return fmt.Errorf("%s: `%s` fails on your last commit, so no change could pass it.\n\n%s\n\n"+
 		"It ran in a fresh checkout of that commit, without your uncommitted or ignored files. Fix it, name another\n"+
-		"command with --check \"...\", or land the work untested with --no-check",
-		res.Failed, indent(strings.TrimSpace(lastLines(res.Output, baseOutputLines))))
+		"command with --check \"...\", or go without testing with --no-check",
+		nothing, asTyped(res.Failed), indent(strings.TrimSpace(lastLines(res.Output, baseOutputLines))))
 }
 
 // findRun is the run to carry on with: the one named, or the latest one that is

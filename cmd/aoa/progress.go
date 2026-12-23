@@ -258,7 +258,7 @@ func plainReason(reason string) string {
 	case reason == "":
 		return "stopped"
 	case strings.HasPrefix(reason, "verification failed: "):
-		return "check failed: " + strings.TrimPrefix(strings.TrimPrefix(reason, "verification failed: "), "sh -c ")
+		return "check failed: " + asTyped(strings.TrimPrefix(reason, "verification failed: "))
 	case strings.HasPrefix(reason, "merge failed: "):
 		return "conflicts with a task that landed first"
 	case strings.HasPrefix(reason, "agent: "):
@@ -476,11 +476,14 @@ func renderRun(v api.StatusView, ws workspace) string {
 
 // failTail is the end of the check output that failed a task, set in under it,
 // or "" when there is none.
-func failTail(t api.TicketView) string {
-	if t.FailOutput == "" {
+func failTail(t api.TicketView) string { return outputTail(t.FailOutput) }
+
+// outputTail is the last lines of a command's output, set in under what failed.
+func outputTail(output string) string {
+	if output == "" {
 		return ""
 	}
-	tail := strings.TrimRight(lastLines(t.FailOutput, 6), "\n")
+	tail := strings.TrimRight(lastLines(output, 6), "\n")
 	return "        | " + strings.ReplaceAll(tail, "\n", "\n        | ") + "\n"
 }
 

@@ -102,6 +102,18 @@ func TestContractWireShape(t *testing.T) {
 			},
 			golden: "do_result.json",
 		},
+		{
+			name: "CombineResult",
+			value: CombineResult{
+				Schema: ContractVersion, Base: "c0ffee0", Check: "go test ./...", Branch: "aoa/combined-1a2b3c4d",
+				Branches: []CombinedBranch{
+					{Name: "feat/a", Commit: "a1", Status: CombineIn, Uncommitted: true},
+					{Name: "feat/b", Commit: "b1", Status: CombineConflict, With: []string{"feat/a"}, Files: []string{"main.go"}},
+					{Name: "feat/c", Commit: "c1", Status: CombineBreaks, With: []string{"feat/a"}, Output: "FAIL"},
+				},
+			},
+			golden: "combine_result.json",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

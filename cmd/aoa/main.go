@@ -53,6 +53,8 @@ func main() {
 		err = cmdDoctor(args)
 	case "do":
 		err = cmdDo(args)
+	case "combine":
+		err = cmdCombine(args)
 	case "quickstart":
 		err = cmdQuickstart(args)
 	case "completion":
@@ -133,6 +135,7 @@ In any git repository, signed in to Claude Code or Codex:
   aoa do "task" ["task" ...]              Do each task with its own agent; land what passes your tests
   aoa do --resume [run-id]                Carry on with a run that was interrupted
   aoa status [run-id]                     Show the latest run, or the one named
+  aoa combine BRANCH [BRANCH ...]         Test finished branches together; name the one that breaks
 
 Usage:
   aoa quickstart [--path DIR]             Scaffold, submit a goal and run it — offline, one command
@@ -780,6 +783,9 @@ func cmdRun(args []string) error {
 func plural(n int, noun string) string {
 	if n == 1 {
 		return fmt.Sprintf("%d %s", n, noun)
+	}
+	if strings.HasSuffix(noun, "ch") {
+		noun += "e"
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
 }
