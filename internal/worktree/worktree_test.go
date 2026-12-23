@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -276,4 +277,35 @@ func TestGitDirIdentifiesTheWorkingTree(t *testing.T) {
 	linked, err := OpenRepo(wt.Path).GitDir(ctx)
 	require.NoError(t, err)
 	require.NotEqual(t, dir, linked, "a linked worktree is a working tree of its own")
+}
+
+// Git reads the entries of all worktrees for many commands, and gives up on one
+// that another process is just writing. That passes in a moment, so it must not
+// fail the command: it would cost a task an attempt.
+func TestGitWaitsForAWorktreeBeingCreated(t *testing.T) {
+	requireGit(t)
+	ctx := context.Background()
+	repo, err := InitRepo(ctx, filepath.Join(t.TempDir(), "repo"))
+	require.NoError(t, err)
+	half := filepath.Join(repo.Dir, ".git", "worktrees", "half")
+	halfWritten := func() {
+		require.NoError(t, os.MkdirAll(half, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(half, "gitdir"), []byte(filepath.Join(t.TempDir(), ".git")+"\n"), 0o644))
+		require.NoError(t, os.WriteFile(filepath.Join(half, "commondir"), nil, 0o644))
+	}
+
+	halfWritten()
+	_, err = repo.AddWorktree(ctx, filepath.Join(t.TempDir(), "never"), "aoa/never")
+	require.ErrorContains(t, err, "commondir", "an entry that stays broken is still reported")
+
+	finish := time.AfterFunc(60*time.Millisecond, func() { _ = os.RemoveAll(half) })
+	defer finish.Stop()
+	wt, err := repo.AddWorktree(ctx, filepath.Join(t.TempDir(), "wt"), "aoa/wt")
+	require.NoError(t, err)
+	require.NoError(t, repo.Remove(ctx, wt))
+
+	halfWritten()
+	finish.Reset(60 * time.Millisecond)
+	_, err = ListWorktrees(ctx, repo.Dir)
+	require.NoError(t, err)
 }
