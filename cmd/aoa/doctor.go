@@ -270,10 +270,16 @@ func checkOneBackend(name string, cfg config.Config) check {
 	if bin, ok := agent.CLIPresetBin(name); ok {
 		c := checkBinary(label, bin, fmt.Sprintf("install the %s CLI and authenticate it — see docs/harnesses/", bin))
 		if c.ok {
-			// Presence on $PATH is not authentication: every one of these CLIs
-			// exits non-zero on an unauthenticated run, and checking that
-			// properly would mean a paid API call per harness per doctor run.
-			c.detail += " (login not checked)"
+			// Presence on $PATH is not authentication. Only a harness with a
+			// command that answers without a model call can be asked.
+			switch _, signedIn, known := harnessLogin(name); {
+			case !known:
+				c.detail += " (login not checked)"
+			case !signedIn:
+				return check{name: label, detail: bin + " is installed but not signed in", fix: "run `" + agent.CLIPresetSignIn(name) + "`"}
+			default:
+				c.detail += " (signed in)"
+			}
 			if !agent.UsageIsReported(name) {
 				c.detail += "; reports no token usage, so the $ governors are inert"
 			}

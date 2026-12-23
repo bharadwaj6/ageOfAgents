@@ -51,6 +51,8 @@ func main() {
 		return
 	case "doctor":
 		err = cmdDoctor(args)
+	case "do":
+		err = cmdDo(args)
 	case "quickstart":
 		err = cmdQuickstart(args)
 	case "completion":
@@ -125,7 +127,12 @@ func exitCode(err error) int {
 }
 
 func usage() {
-	fmt.Print(`aoa - Age of Agents orchestrator
+	fmt.Print(`aoa - hand coding tasks to agents, get back one tested branch
+
+In any git repository, signed in to Claude Code or Codex:
+  aoa do "task" ["task" ...]              Do each task with its own agent; land what passes your tests
+  aoa do --resume [run-id]                Carry on with a run that was interrupted
+  aoa status [run-id]                     Show the latest run, or the one named
 
 Usage:
   aoa quickstart [--path DIR]             Scaffold, submit a goal and run it — offline, one command
@@ -268,6 +275,61 @@ func workspaceAt(path string) (workspace, error) {
 	}, nil
 }
 
+// checkout is the repository a run belongs to: <checkout>/.aoa/runs/<id>.
+func (ws workspace) checkout() string {
+	return filepath.Dir(filepath.Dir(filepath.Dir(ws.root)))
+}
+
+// isRun reports whether the workspace is one `aoa do` made, and with it the
+// repository checkout its Scheduler merges in.
+func (ws workspace) isRun() bool {
+	runs := filepath.Dir(ws.root)
+	return filepath.Base(runs) == "runs" && filepath.Base(filepath.Dir(runs)) == ".aoa"
+}
+
+// fromCheckout is a path inside a run as someone in the checkout would type it.
+func (ws workspace) fromCheckout(path string) string {
+	if rel, err := filepath.Rel(ws.checkout(), path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return path
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// openRun resolves the workspace a command about one goal works on. Every
+// `aoa do` run is named after its goal, so the id alone finds it from anywhere
+// in the repository; otherwise path has to be a workspace.
+func openRun(path, goalID string) (workspace, error) {
+	if goalID != "" && !strings.ContainsAny(goalID, `/\`) {
+		if top, err := repoRoot(context.Background(), path); err == nil {
+			if ws, err := findRun(top, goalID); err == nil {
+				return ws, nil
+			}
+		}
+	}
+	return openWorkspace(path)
+}
+
+// openLatest is openWorkspace for the commands that only read: in a repository
+// that is not a workspace, it is the latest `aoa do` run there. The commands that
+// write never guess, or a new goal could land in a finished run.
+func openLatest(path string) (workspace, error) {
+	ws, err := openWorkspace(path)
+	if err == nil && fileExists(ws.ledgerPath) {
+		return ws, nil // not just an aoa.toml that holds settings for `aoa do`
+	}
+	if top, terr := repoRoot(context.Background(), path); terr == nil {
+		if runs, rerr := listRuns(top); rerr == nil && len(runs) > 0 {
+			return runs[0], nil
+		}
+	}
+	return ws, err
+}
+
 // openWorkspace resolves a path that must already be a workspace. ledger.Open
 // MkdirAll's its parent unconditionally, so without this check a mistyped
 // --path quietly minted <typo>/.aoa/ and printed "no goals submitted" rather
@@ -280,7 +342,7 @@ func openWorkspace(path string) (workspace, error) {
 	}
 	if _, err := os.Stat(ws.configPath); err != nil {
 		if os.IsNotExist(err) {
-			return workspace{}, fmt.Errorf("%s is not an aoa workspace (no %s) — run `aoa init --path %s` first", ws.root, config.FileName, path)
+			return workspace{}, fmt.Errorf("%s is not an aoa workspace (no %s) — to get work done in a git repository run `aoa do \"your task\"` there; to set up a workspace run `aoa init --path %s`", ws.root, config.FileName, path)
 		}
 		return workspace{}, err
 	}
@@ -376,28 +438,6 @@ func cmdInit(args []string) error {
 	fmt.Printf("Initialized workspace at %s\n  repo:   %s\n  config: %s\n\nNext:\n  aoa goal --path %s \"your objective\"\n  aoa run  --path %s\n",
 		ws.root, repoPath, ws.configPath, *path, *path)
 	return nil
-}
-
-// detectGate sniffs an adopted repo for a sensible default Gate. The user can
-// always edit `verify` in aoa.toml afterward; provisioning the test environment
-// is the caller's job (ADR 009). Returns nil when nothing is recognized.
-func detectGate(repoDir string) (gate [][]string, lang string) {
-	has := func(name string) bool {
-		_, err := os.Stat(filepath.Join(repoDir, name))
-		return err == nil
-	}
-	switch {
-	case has("go.mod"):
-		return [][]string{{"go", "build", "./..."}, {"go", "test", "./..."}}, "go"
-	case has("package.json"):
-		return [][]string{{"npm", "test"}}, "node"
-	case has("pyproject.toml"), has("setup.py"), has("setup.cfg"), has("pytest.ini"), has("tox.ini"):
-		return [][]string{{"python", "-m", "pytest"}}, "python"
-	case has("Makefile"), has("makefile"):
-		return [][]string{{"make", "test"}}, "make"
-	default:
-		return nil, "none — set `verify` in aoa.toml manually"
-	}
 }
 
 // gateString renders a Gate (list of argv) as a human-readable "a && b" line.
@@ -561,7 +601,7 @@ func cmdAmend(args []string) error {
 	if guidance == "" {
 		return fmt.Errorf("amendment guidance is required: aoa amend %s \"...\"", goalID)
 	}
-	ws, err := openWorkspace(*path)
+	ws, err := openRun(*path, goalID)
 	if err != nil {
 		return err
 	}
@@ -820,7 +860,7 @@ func cmdOtel(args []string) error {
 	if !otel.Enabled() {
 		return fmt.Errorf("no OTLP endpoint configured — set OTEL_EXPORTER_OTLP_ENDPOINT (see docs/integrations/honeycomb.md)")
 	}
-	ws, err := openWorkspace(*path)
+	ws, err := openLatest(*path)
 	if err != nil {
 		return err
 	}
@@ -850,7 +890,20 @@ func cmdStatus(args []string) error {
 	if *asJSON && *watch {
 		return fmt.Errorf("--json and --watch cannot be combined: --json prints one snapshot; to follow changes, stream the log with `aoa events --json --since <last_seq> --follow`")
 	}
-	ws, err := openWorkspace(*path)
+	if fs.NArg() > 1 {
+		return &exitError{code: 2, err: fmt.Errorf("aoa status takes at most one run id")}
+	}
+	open := openLatest
+	if id := fs.Arg(0); id != "" {
+		open = func(path string) (workspace, error) {
+			top, err := repoRoot(context.Background(), path)
+			if err != nil {
+				return workspace{}, err
+			}
+			return findRun(top, id)
+		}
+	}
+	ws, err := open(*path)
 	if err != nil {
 		return err
 	}
@@ -874,8 +927,21 @@ func cmdStatus(args []string) error {
 		}
 		return printJSON(v)
 	}
+	show := func() (settled bool, err error) {
+		settled, _, err = printStatus(led, cfg.Pricing, dayBudget(cfg), 0)
+		return settled, err
+	}
+	if ws.isRun() {
+		show = func() (bool, error) {
+			v, err := runView(ws)
+			if err != nil {
+				return false, err
+			}
+			return v.Settled, writeAll(os.Stdout, []byte(renderRun(v, ws)))
+		}
+	}
 	if !*watch {
-		_, _, err = printStatus(led, cfg.Pricing, dayBudget(cfg), 0)
+		_, err = show()
 		return err
 	}
 	// Watch mode: clear + re-render each interval until settled. No daemon — just
@@ -883,7 +949,7 @@ func cmdStatus(args []string) error {
 	for {
 		fmt.Print("\033[H\033[2J") // clear screen, cursor home
 		fmt.Printf("aoa status — %s  (Ctrl-C to stop)\n\n", time.Now().Format("15:04:05"))
-		settled, _, err := printStatus(led, cfg.Pricing, dayBudget(cfg), 0)
+		settled, err := show()
 		if err != nil {
 			return err
 		}
@@ -969,7 +1035,7 @@ func cmdEvents(args []string) error {
 	if *poll <= 0 {
 		return fmt.Errorf("--poll must be positive, got %s", *poll)
 	}
-	ws, err := openWorkspace(*path)
+	ws, err := openLatest(*path)
 	if err != nil {
 		return err
 	}
@@ -1341,7 +1407,7 @@ func cmdApprove(args []string, approve bool) error {
 	if err := rejectStrayFlags(fs.Args()); err != nil {
 		return err
 	}
-	ws, err := openWorkspace(*path)
+	ws, err := openRun(*path, strings.SplitN(ticketID, "/", 2)[0])
 	if err != nil {
 		return err
 	}
@@ -1460,7 +1526,7 @@ func cmdCancel(args []string) error {
 	if err := rejectStrayFlags(fs.Args()); err != nil {
 		return err
 	}
-	ws, err := openWorkspace(*path)
+	ws, err := openRun(*path, goalID)
 	if err != nil {
 		return err
 	}
@@ -1535,7 +1601,7 @@ func cmdDiagnose(args []string) error {
 	asJSON := fs.Bool("json", false, "emit JSON instead of a markdown table")
 	_ = fs.Parse(args)
 
-	ws, err := openWorkspace(*path)
+	ws, err := openLatest(*path)
 	if err != nil {
 		return err
 	}
@@ -1636,6 +1702,7 @@ func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget)
 	if err != nil {
 		return nil, err
 	}
+	delivery.OwnTree = ws.isRun()
 	backend, err := buildBackend(cfg)
 	if err != nil {
 		return nil, err
@@ -1711,7 +1778,11 @@ func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget)
 // remote to push to and that the opener's binary is installed; otherwise the
 // first sign of either would be a failed delivery after all the work was done.
 func preflightDelivery(d config.DeliveryConfig, repoDir string) (orchestrator.Delivery, error) {
-	if d.Mode != "pr" {
+	switch d.Mode {
+	case "branch":
+		return orchestrator.Delivery{Base: d.Base, BranchOnly: true}, nil
+	case "pr":
+	default:
 		return orchestrator.Delivery{}, nil
 	}
 	if out, err := exec.Command("git", "-C", repoDir, "remote", "get-url", d.Remote).CombinedOutput(); err != nil {

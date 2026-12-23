@@ -438,10 +438,16 @@ func TestStatusViewProjection(t *testing.T) {
 				}
 				goalTokens += g.Tokens
 				goalCost += g.CostUSD
+				var ticketCost float64
 				for _, tv := range g.Tickets {
+					ticketCost += tv.CostUSD
+					tv.CostUSD = 0 // summed below, within float tolerance
 					if want, ok := tt.wantTickets[tv.ID]; ok && tv != want {
 						t.Errorf("ticket %s:\n got  %+v\n want %+v", tv.ID, tv, want)
 					}
+				}
+				if !floatNear(ticketCost, g.CostUSD) {
+					t.Errorf("goal %s: its tasks cost $%v together, the goal says $%v", g.ID, ticketCost, g.CostUSD)
 				}
 			}
 			// One accounting: the goals add up to the totals.

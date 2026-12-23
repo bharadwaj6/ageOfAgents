@@ -66,6 +66,10 @@ gateway's endpoint and the gateway's own budgets stack on top of the in-process 
 Where a verified change goes, set in a `[delivery]` table. The default, `mode = "local"`, merges onto
 whatever branch the adopted repository has checked out and pushes nothing.
 
+With `mode = "branch"`, each Goal's verified tasks land on a local branch of their own, `aoa/<goal-id>`,
+cut from `base`. The checked-out branch is never moved and nothing is fetched or pushed. This is what
+[`aoa do`](cli.md#aoa-do) uses.
+
 With `mode = "pr"`, each Goal becomes one pull request
 ([ADR 016](design/adr/016-deliver-a-goal-as-a-pull-request.md)):
 
@@ -78,9 +82,9 @@ With `mode = "pr"`, each Goal becomes one pull request
 
 | Field | Type | Default | What it does |
 |-------|------|---------|--------------|
-| `mode` | string | `"local"` | `"local"` or `"pr"`. Any other value is an error. |
+| `mode` | string | `"local"` | `"local"`, `"branch"` or `"pr"`. Any other value is an error. |
 | `remote` | string | `"origin"` in pr mode | The remote the base is fetched from and Goal branches are pushed to. `aoa run` checks it exists before starting. |
-| `base` | string | `"main"` in pr mode | The branch each Goal branch is cut from and its pull request targets. |
+| `base` | string | `"main"` in branch and pr mode | The branch each Goal branch is cut from and, in pr mode, its pull request targets. In branch mode any local branch or commit. |
 | `open_pr` | list of string | the `gh` opener below, in pr mode | The command that opens the pull request, run in the repository without a shell. `{branch}`, `{base}`, `{title}` and `{body}` are replaced inside each element, so each stays one argument. The last line it prints that starts with `http` is recorded as the pull request's URL. `open_pr = []` means push only. |
 
 The default opener shows an existing pull request for the branch, or creates one, so re-running after a
