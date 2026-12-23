@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format follows
   they are recorded as `WorkInterrupted`. `status --json` reports the `agent` of every task and, in
   `agents_held`, who cannot be used and until when.
   ([ADR 024](docs/design/adr/024-an-interruption-is-not-a-failure.md))
+- **`aoa combine <branches>` tests finished branches together.** For work any agent has already done, such as
+  the branches Claude Code's subagents leave. They are merged in a throwaway copy and your tests run once. If
+  that fails, it finds the branch that breaks, says whether it is broken by itself or only together with the
+  others, and puts the rest on a new branch.
 - **`[delivery] mode = "branch"`** lands each Goal on a local branch of its own without fetching or pushing.
 - **`status --json` reports `unchecked` and `cost_usd` for every task**, and a Goal that merged with no Gate
   configured is `Verified: Unknown` (`NoChecks`) instead of `True`.

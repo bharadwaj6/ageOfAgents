@@ -90,6 +90,38 @@ Exits `0` if every task landed, `1` if any did not, `2` for a usage error, `75` 
 going in another process, and `130` if it was interrupted. The design is
 [ADR 023](design/adr/023-do-needs-no-workspace.md).
 
+### `aoa combine`
+
+Test branches together and get back one that has those that work. This is for work that is already done, by you
+or by any agent: Claude Code's own subagents, for example, each leave a branch, and nothing has shown that the
+branches work together. No agent runs.
+
+```bash
+aoa combine feat/search feat/export feat/rename
+```
+
+The branches are merged, in the order given, in a throwaway copy of your last commit, and your tests run on the
+result. If they pass, that was the only run needed. If they fail, the branches are added one at a time, and for
+each one left out it says why:
+
+- it **conflicts**, in which files, and with which of the other branches;
+- it **fails the check by itself**;
+- it **passes alone and fails together** with the ones before it.
+
+What works ends up on a new branch, `aoa/combined-<id>`, which is yours to merge. Your checkout and the branches
+themselves are not touched. Changes that are not committed are not included, and it says so when a branch's
+worktree has any.
+
+| Flag | Default | |
+|---|---|---|
+| `--check CMD` | found as for [`aoa do`](#aoa-do) | shell command that must pass |
+| `--no-check` | `false` | combine without testing: only leave out what does not merge |
+| `--repo DIR` | `.` | the repository, or any directory inside it |
+| `--json` | `false` | print only the result, as one JSON line (`CombineResult` in `pkg/api/contract.go`) |
+
+Exits `0` if every branch is in, `1` if any was left out or the check already fails on your last commit, `2` for
+a usage error and `130` if it was interrupted.
+
 ## Setting up a workspace
 
 A workspace is for work that outlives one command: goals submitted over time, by a script or an issue
