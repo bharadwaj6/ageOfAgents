@@ -7,8 +7,10 @@ package verify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/bharadwaj6/ageOfAgents/internal/proc"
 )
@@ -26,7 +28,13 @@ type Verifier struct {
 	// [DefaultSandboxImage], which only carries a Go toolchain — set this to a
 	// prepared image when the gate needs another language's dependencies.
 	Image string
+	// Timeout is how long all commands together may take. Zero means
+	// DefaultTimeout: a test that never ends must not hold up everything else.
+	Timeout time.Duration
 }
+
+// DefaultTimeout is how long the gate may take when nobody has said.
+const DefaultTimeout = 30 * time.Minute
 
 // Defaults for the docker sandbox.
 const (
@@ -58,6 +66,13 @@ type Result struct {
 // Run executes the commands in order within dir, stopping at the first failure.
 // An empty command list passes trivially (no gate configured).
 func (v Verifier) Run(ctx context.Context, dir string) Result {
+	limit := v.Timeout
+	if limit <= 0 {
+		limit = DefaultTimeout
+	}
+	stopped := ctx // the caller's own reason to end
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
 	var out strings.Builder
 	// Exit codes alone cannot tell a stopped daemon from a failing test: docker
 	// 29 exits 1 for both. Ask the daemon first, once per run.
@@ -82,6 +97,10 @@ func (v Verifier) Run(ctx context.Context, dir string) Result {
 		proc.Group(cmd) // a test runner's own children stop with it
 		b, err := cmd.CombinedOutput()
 		out.Write(b)
+		if err != nil && ctx.Err() != nil && stopped.Err() == nil {
+			fmt.Fprintf(&out, "\n[stopped: still running after %s, the time limit (verify_timeout) for all checks together]\n", limit)
+			return Result{Passed: false, Failed: c.String(), Output: out.String()}
+		}
 		if err != nil {
 			infra := v.Sandbox == "docker" && isDockerInfraFailure(err)
 			if infra {

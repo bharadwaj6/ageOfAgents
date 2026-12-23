@@ -124,10 +124,11 @@ func combine(ctx context.Context, top string, names []string, o doOptions, out i
 		return res, err
 	}
 
-	c := combiner{
-		repo: worktree.OpenRepo(tree), base: base, branches: res.Branches,
-		gate: verify.Verifier{Commands: verify.ToCommands(cfg.Verify), Sandbox: cfg.Sandbox, Image: cfg.SandboxImage},
+	gate, err := gateFor(cfg, cfg.Verify)
+	if err != nil {
+		return res, err
 	}
+	c := combiner{repo: worktree.OpenRepo(tree), base: base, branches: res.Branches, gate: gate}
 	tip, err := c.run(ctx, out)
 	if err != nil || ctx.Err() != nil {
 		return res, errors.Join(err, ctx.Err())

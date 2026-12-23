@@ -17,8 +17,9 @@ verify = [
 # Optional broader set run post-merge; never blocks, measures the regression-escape rate.
 regression_verify = []
 
-# Cost & safety governors (all optional; defaults shown are the "off" values).
-max_tokens_per_goal  = 0       # per-goal token ceiling; 0 = unlimited
+# Cost & safety governors (all optional; these are the defaults).
+max_usd_per_goal     = 25.0    # per-goal dollar ceiling; negative = none
+max_tokens_per_goal  = 50_000_000 # the same in tokens, for agents that report no cost
 retry_backoff        = "0s"    # wait before re-dispatching a failed task
 crash_loop_threshold = 3       # give up after N identical failures
 

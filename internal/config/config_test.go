@@ -19,6 +19,9 @@ func TestSaveLoadRoundTrip(t *testing.T) {
 		ConventionsFile: "CONVENTIONS.md",
 		Verify:          [][]string{{"go", "build", "./..."}, {"go", "test", "./..."}},
 		Delivery:        DeliveryConfig{Mode: "local"},
+		MaxUsdPerGoal:   2.5,
+		// Negative: no limit, as opposed to not set.
+		MaxTokensPerGoal: -1,
 	}
 	if err := want.Save(path); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -41,6 +44,9 @@ func TestLoadAppliesDefaults(t *testing.T) {
 	got, err := Load(path)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+	if got.MaxUsdPerGoal != DefaultMaxUsdPerGoal || got.MaxTokensPerGoal != DefaultMaxTokensPerGoal {
+		t.Errorf("a goal must have a spending limit when nobody set one: %+v", got)
 	}
 	if got.Backend != "mock" || got.Concurrency != 4 || got.MaxAttempts != 2 {
 		t.Errorf("defaults not applied: %+v", got)

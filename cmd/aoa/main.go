@@ -1701,6 +1701,19 @@ func readConventions(root, file string) (string, error) {
 	return string(b), nil
 }
 
+// gateFor is the Gate that runs commands the way cfg says.
+func gateFor(cfg config.Config, commands [][]string) (verify.Verifier, error) {
+	v := verify.Verifier{Commands: verify.ToCommands(commands), Sandbox: cfg.Sandbox, Image: cfg.SandboxImage}
+	if cfg.VerifyTimeout != "" {
+		d, err := time.ParseDuration(cfg.VerifyTimeout)
+		if err != nil {
+			return v, fmt.Errorf("verify_timeout %q: %w", cfg.VerifyTimeout, err)
+		}
+		v.Timeout = d
+	}
+	return v, nil
+}
+
 // buildOrchestrator wires the Scheduler for ws on led, the workspace's Event
 // Log. It preflights the backend, so a missing CLI fails here. onWait is told when
 // it starts to wait for an agent (orchestrator.Options.OnWait).
@@ -1728,7 +1741,10 @@ func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget,
 	if err != nil {
 		return nil, err
 	}
-	gate := verify.Verifier{Commands: verify.ToCommands(cfg.Verify), Sandbox: cfg.Sandbox, Image: cfg.SandboxImage}
+	gate, err := gateFor(cfg, cfg.Verify)
+	if err != nil {
+		return nil, err
+	}
 	var backoff time.Duration
 	if cfg.RetryBackoff != "" {
 		d, err := time.ParseDuration(cfg.RetryBackoff)
@@ -1791,7 +1807,9 @@ func buildOrchestrator(ws workspace, led *ledger.Ledger, runBudget state.Budget,
 	}
 	mq := mergequeue.New(repo, gate)
 	if len(cfg.RegressionVerify) > 0 {
-		mq.Shadow = verify.Verifier{Commands: verify.ToCommands(cfg.RegressionVerify), Sandbox: cfg.Sandbox, Image: cfg.SandboxImage}
+		if mq.Shadow, err = gateFor(cfg, cfg.RegressionVerify); err != nil {
+			return nil, err
+		}
 	}
 	return orchestrator.New(led, repo, backend, mq, opt), nil
 }
@@ -1885,7 +1903,7 @@ func buildBackendSingle(name string, cfg config.Config) (agent.Backend, error) {
 // nothing, and a governor you believe in but that does not run is worse than no
 // governor at all.
 func warnInertGovernors(cfg config.Config, w io.Writer) {
-	if cfg.MaxTokensPerGoal == 0 && cfg.MaxUsdPerGoal == 0 {
+	if cfg.MaxTokensPerGoal <= 0 && cfg.MaxUsdPerGoal <= 0 {
 		return
 	}
 	name := cfg.Backend

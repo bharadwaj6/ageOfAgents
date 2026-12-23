@@ -109,6 +109,7 @@ type Orchestrator struct {
 	// goroutines read it instead. PR mode needs none of this: there worktrees
 	// are cut from the Goal branch, which only a Gate pass advances (ADR 016).
 	verifiedBase string
+	noPush       string // see noPushConfig
 	// dispatchErr holds the first error a dispatch goroutine could not report
 	// any other way — an Event Log append that failed. dispatch has no error
 	// return (it runs under a WaitGroup) and the log is the only channel it
@@ -656,6 +657,24 @@ func (o *Orchestrator) dispatchBase(goalID string) string {
 	return o.verifiedBase
 }
 
+// noPushConfig is the git configuration of the agents, written by the first
+// dispatch of a run. Getting their work out is aoa's job (ADR 016).
+func (o *Orchestrator) noPushConfig(ctx context.Context) (string, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.noPush == "" {
+		path, err := filepath.Abs(filepath.Join(filepath.Dir(o.opt.WorktreeBase), "aoa-agents.gitconfig"))
+		if err != nil {
+			return "", fmt.Errorf("locate the agents' git configuration: %w", err)
+		}
+		if err := o.repo.WriteNoPushConfig(ctx, path); err != nil {
+			return "", err
+		}
+		o.noPush = path
+	}
+	return o.noPush, nil
+}
+
 // dispatch runs one ticket attempt: claim -> worktree -> agent -> commit ->
 // propose. Failures become a retry (WorkerRestarted) or, at the attempt cap, a
 // terminal TicketFailed.
@@ -694,6 +713,11 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	// down to exec.CommandContext, so one wedged agent CLI hangs the whole run
 	// with nothing to time it out — the Stall Detector cannot help, because it
 	// only runs after the dispatch wave joins.
+	noPush, err := o.noPushConfig(ctx)
+	if err != nil {
+		o.failAttempt(ctx, j, worker, err.Error(), usage{})
+		return
+	}
 	runCtx, cancelRun := context.WithTimeout(ctx, o.opt.AgentTimeout)
 	stopHeartbeat := o.startHeartbeat(j.ticketID, worker)
 	task := agent.Task{
@@ -705,6 +729,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		Attempt:     j.attempt,
 		LastFailure: j.lastFail,
 		DepContext:  j.depCtx,
+		Env:         []string{"GIT_CONFIG_GLOBAL=" + noPush},
 		Started: func(pid int) {
 			if err := o.emit(api.Heartbeat, api.HeartbeatPayload{TicketID: j.ticketID, Worker: worker, PID: pid, Started: proc.Started(pid)}); err != nil {
 				o.recordDispatchErr(fmt.Errorf("record the agent of %s: %w", j.ticketID, err))

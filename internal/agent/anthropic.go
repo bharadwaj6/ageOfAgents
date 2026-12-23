@@ -215,6 +215,7 @@ func (a *Anthropic) Run(ctx context.Context, task Task) (Result, error) {
 
 					cmd := exec.CommandContext(ctx, "bash", "-c", args.Command)
 					cmd.Dir = task.Worktree
+					cmd.Env = childEnv(task)
 					out, runErr := cmd.CombinedOutput()
 					resultStr := string(out)
 					if runErr != nil {

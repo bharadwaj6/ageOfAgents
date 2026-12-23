@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +21,6 @@ import (
 	"github.com/bharadwaj6/ageOfAgents/internal/ledger"
 	"github.com/bharadwaj6/ageOfAgents/internal/orchestrator"
 	"github.com/bharadwaj6/ageOfAgents/internal/state"
-	"github.com/bharadwaj6/ageOfAgents/internal/verify"
 	"github.com/bharadwaj6/ageOfAgents/internal/worktree"
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
 )
@@ -48,8 +48,9 @@ type doOptions struct {
 	repo, check, agents string
 	noCheck, asJSON     bool
 	parallel            int
-	maxUSD              float64
+	maxUSD              float64 // see budget
 	maxTokens           int
+	usdSet, tokensSet   bool
 }
 
 func cmdDo(args []string) error {
@@ -69,8 +70,8 @@ func cmdDo(args []string) error {
 	fs.BoolVar(&o.noCheck, "no-check", false, "land tasks without testing them")
 	fs.StringVar(&o.agents, "agent", "", "agent to use, or several in order of preference: claude,codex (default: those you are signed in to)")
 	fs.IntVar(&o.parallel, "parallel", 0, "how many agents work at once (default 4)")
-	fs.Float64Var(&o.maxUSD, "max-usd", 0, "stop starting work once this run has cost this many dollars")
-	fs.IntVar(&o.maxTokens, "max-tokens", 0, "stop starting work once this run has used this many tokens")
+	fs.Float64Var(&o.maxUSD, "max-usd", 0, "stop starting work once this run has cost this many dollars; 0 = no limit (default 5 for each task)")
+	fs.IntVar(&o.maxTokens, "max-tokens", 0, "stop starting work once this run has used this many tokens; 0 = no limit (default 2 million for each dollar)")
 	fs.BoolVar(&o.asJSON, "json", false, "print only the result, as one JSON line (pkg/api DoResult)")
 	resume := fs.Bool("resume", false, "carry on with an interrupted run instead: aoa do --resume [run-id]")
 	if err := fs.Parse(args); err != nil {
@@ -80,6 +81,10 @@ func cmdDo(args []string) error {
 		return &exitError{code: 2, err: err}
 	}
 
+	fs.Visit(func(f *flag.Flag) {
+		o.usdSet = o.usdSet || f.Name == "max-usd"
+		o.tokensSet = o.tokensSet || f.Name == "max-tokens"
+	})
 	if os.Getenv(agent.InsideEnv) != "" {
 		return &exitError{code: 2, err: errors.New("this is already an agent that aoa started for one task: do the task yourself, here")}
 	}
@@ -212,6 +217,13 @@ func runConfig(top, base string, o doOptions) (config.Config, error) {
 			cfg.Backend = "" // what `aoa init` writes before anyone has chosen
 		}
 	}
+	// A run is one Goal, and its budget is what the flags say (doOptions.budget).
+	if cfg.MaxUsdPerGoal == config.DefaultMaxUsdPerGoal {
+		cfg.MaxUsdPerGoal = -1
+	}
+	if cfg.MaxTokensPerGoal == config.DefaultMaxTokensPerGoal {
+		cfg.MaxTokensPerGoal = -1
+	}
 	cfg.Repo = treeDir
 	cfg.Delivery = config.DeliveryConfig{Mode: "branch", Base: base}
 
@@ -291,6 +303,60 @@ func explainSandbox(err error) error {
 		}
 	}
 	return err
+}
+
+// What a run may spend for each of its tasks when nobody has said. Most tasks
+// take a fraction of it; it is there for the one that goes in circles. Tokens
+// stand in for dollars with an agent that does not report those, such as Codex.
+const (
+	usdPerTask   = 5.0
+	tokensPerUSD = 2_000_000
+)
+
+// budget is what one start of a run with that many open tasks may spend. Naming
+// one of the two limits moves the other along with it.
+func (o doOptions) budget(open int) state.Budget {
+	b := state.Budget{USD: float64(open) * usdPerTask}
+	if o.usdSet {
+		b.USD = o.maxUSD
+	} else if o.tokensSet {
+		b.USD = float64(o.maxTokens) / tokensPerUSD
+	}
+	b.Tokens = int(b.USD * tokensPerUSD)
+	if o.tokensSet {
+		b.Tokens = o.maxTokens
+	}
+	return b
+}
+
+// budgetLine says what b allows.
+func budgetLine(b state.Budget) string {
+	var parts []string
+	if b.USD > 0 {
+		parts = append(parts, fmt.Sprintf("$%.2f", b.USD))
+	}
+	if b.Tokens > 0 {
+		n := strconv.Itoa(b.Tokens)
+		if b.Tokens >= 1_000_000 {
+			n = fmt.Sprintf("%.4gM", float64(b.Tokens)/1e6)
+		}
+		parts = append(parts, n+" tokens")
+	}
+	return strings.Join(parts, " or ")
+}
+
+// openTasks counts the tasks on a run's log that have not ended.
+func openTasks(events []api.Event) (n int, err error) {
+	s, err := state.Fold(events)
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range s.Tickets {
+		if !t.Status.IsTerminal() {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // makeAoaDir makes sure top has the directory aoa keeps its own things in. It
@@ -422,7 +488,10 @@ func checkBase(ctx context.Context, cfg config.Config, tree, nothing string, out
 	}
 	line := asTyped(gateString(cfg.Verify))
 	fmt.Fprintf(out, "checking that `%s` passes before any change ... ", line)
-	v := verify.Verifier{Commands: verify.ToCommands(cfg.Verify), Sandbox: cfg.Sandbox, Image: cfg.SandboxImage}
+	v, err := gateFor(cfg, cfg.Verify)
+	if err != nil {
+		return err
+	}
 	res := v.Run(ctx, tree)
 	if ctx.Err() != nil {
 		fmt.Fprintln(out, "stopped")
@@ -537,10 +606,18 @@ func driveRun(ctx context.Context, ws workspace, o doOptions, out io.Writer) err
 		return err
 	}
 
+	open, err := openTasks(before)
+	if err != nil {
+		return err
+	}
+	budget := o.budget(open)
+	if !budget.IsZero() {
+		fmt.Fprintf(out, "stops starting work at %s (--max-usd)\n", budgetLine(budget))
+	}
 	show := newProgress(out, before, cfg.Pricing)
 	led.SetAppendHook(show.observe)
 	err = withSchedulerLock(ws, led, true, func() error {
-		orch, err := buildOrchestrator(ws, led, state.Budget{USD: o.maxUSD, Tokens: o.maxTokens}, show.waiting)
+		orch, err := buildOrchestrator(ws, led, budget, show.waiting)
 		if err != nil {
 			return err
 		}

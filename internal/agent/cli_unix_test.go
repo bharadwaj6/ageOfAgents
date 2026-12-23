@@ -16,7 +16,7 @@ func TestDefaultRunnerReportsCancellationOfAGracefulAgent(t *testing.T) {
 	time.AfterFunc(200*time.Millisecond, cancel)
 
 	start := time.Now()
-	_, _, err := runCLI(ctx, nil, t.TempDir(), "sh", "-c", `trap 'exit 0' TERM; sleep 30 & wait`)
+	_, _, err := runCLI(ctx, nil, nil, t.TempDir(), "sh", "-c", `trap 'exit 0' TERM; sleep 30 & wait`)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want it to wrap context.Canceled", err)
 	}

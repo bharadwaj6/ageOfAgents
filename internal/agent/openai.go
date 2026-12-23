@@ -269,6 +269,7 @@ func (o *OpenAI) Run(ctx context.Context, task Task) (Result, error) {
 
 				cmd := exec.CommandContext(ctx, "bash", "-c", cmdStr)
 				cmd.Dir = task.Worktree
+				cmd.Env = childEnv(task)
 				out, err := cmd.CombinedOutput()
 
 				resultStr := string(out)
