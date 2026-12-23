@@ -2,13 +2,16 @@ package orchestrator
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bharadwaj6/ageOfAgents/internal/agent"
+	"github.com/bharadwaj6/ageOfAgents/internal/ledger"
 	"github.com/bharadwaj6/ageOfAgents/internal/state"
 	"github.com/bharadwaj6/ageOfAgents/internal/verify"
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
@@ -227,4 +230,87 @@ func TestRunUnderAnExhaustedBudgetEndsCleanly(t *testing.T) {
 	require.NoError(t, o.Run(context.Background()), "an exhausted budget is a clean stop, not a stall")
 	require.Equal(t, 1, startedGoals(t, h), "the second Goal was never started, so it cost nothing")
 	require.Len(t, budgetEvents(t, h), 1, "the run window is recorded once")
+}
+
+// The per-Goal budget is subject to the same race as the run budget above: the
+// spend governor reads the log at step 1c, and the pass reads it again before it
+// dispatches at step 3. A charge that lands in between must still hold back the
+// Goal's next attempt, or tasks merge for a Goal the log already shows as spent.
+//
+// The window is opened by the pass itself: step 2 appends TicketReady for the
+// second task, and the append hook charges the first one's attempt right there.
+func TestGoalBudgetIsReadWhereTheDispatchDecisionIsMade(t *testing.T) {
+	requireGit(t)
+	pass := verify.Verifier{Commands: []verify.Command{{"true"}}}
+	o, h := setup(t, agent.NewMock(), pass, Options{Concurrency: 2, MaxTokensPerGoal: 50})
+	charged := false
+	now := time.Now()
+	h.submitGoal(t, "g-1", "two tasks")
+	h.appendAt(t, now, api.TicketCreated, api.TicketCreatedPayload{TicketID: "g-1-a", GoalID: "g-1", Title: "a", IdempotencyKey: "a"})
+	h.appendAt(t, now, api.TicketReady, api.TicketReadyPayload{TicketID: "g-1-a"})
+	h.appendAt(t, now, api.TicketClaimed, api.TicketClaimedPayload{TicketID: "g-1-a", Worker: "w/a"})
+	h.appendAt(t, now, api.TicketCreated, api.TicketCreatedPayload{TicketID: "g-1-b", GoalID: "g-1", Title: "b", IdempotencyKey: "b"})
+	other, err := ledger.Open(filepath.Join(h.base, "events.jsonl"))
+	require.NoError(t, err)
+	h.led.SetAppendHook(func(e api.Event) {
+		if e.Type != api.TicketReady || charged {
+			return
+		}
+		charged = true
+		ev, err := api.NewEvent(api.TicketFailed, "test", api.TicketFailedPayload{
+			TicketID: "g-1-a", Worker: "w/a", Reason: "spent", Tokens: 100,
+		})
+		require.NoError(t, err)
+		_, err = other.Append(ev)
+		require.NoError(t, err)
+	})
+
+	require.NoError(t, o.ReconcileOnce(context.Background()))
+	o.workers.Wait()
+	require.True(t, charged, "the charge must land between the governor and the dispatch")
+	require.Zero(t, h.state(t).Tickets["g-1-b"].Attempts,
+		"no attempt starts once the log carries 100 tokens of a 50-token Goal budget")
+
+	// The next pass trips the breaker and fails what was held back.
+	require.NoError(t, o.Run(context.Background()))
+	s := h.state(t)
+	require.True(t, s.Goals["g-1"].BudgetExceeded)
+	require.Equal(t, state.StatusFailed, s.Tickets["g-1-b"].Status)
+}
+
+// A decomposition is one fact. Were its children appended before the event that
+// ends the parent and charges for it, a pass could read, and dispatch, children
+// of a Goal whose budget their own parent had already spent.
+func TestDecompositionIsAppendedWhole(t *testing.T) {
+	requireGit(t)
+	pass := verify.Verifier{Commands: []verify.Command{{"true"}}}
+	mock := &agent.Mock{
+		Decompose: map[string][]agent.Subtask{"Implement: split me": {
+			{LocalID: "a", Title: "a", IdempotencyKey: "g1:a"},
+			{LocalID: "b", Title: "b", IdempotencyKey: "g1:b"},
+		}},
+		TokensPerTask: 100,
+	}
+	o, h := setup(t, mock, pass, Options{Concurrency: 2, MaxTokensPerGoal: 50})
+	h.submitGoal(t, "g1", "split me")
+	// What a concurrent reader finds on disk as each child is appended.
+	reads := 0
+	h.led.SetAppendHook(func(e api.Event) {
+		if e.Type != api.TicketCreated || e.Seq < 3 {
+			return // the root ticket
+		}
+		reads++ // on the dispatch goroutine, which Run joins
+		events, err := h.led.Read()
+		if !assert.NoError(t, err) {
+			return
+		}
+		s, err := state.Fold(events)
+		if !assert.NoError(t, err) {
+			return
+		}
+		assert.Equal(t, state.StatusDecomposed, s.Tickets["g1-impl"].Status, "a child is visible before its parent's decomposition")
+		assert.Equal(t, 100, s.Goals["g1"].TokensSpent, "a child is visible before the charge for it")
+	})
+	require.NoError(t, o.Run(context.Background()))
+	require.Equal(t, 2, reads)
 }

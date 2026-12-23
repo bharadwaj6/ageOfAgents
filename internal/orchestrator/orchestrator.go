@@ -334,7 +334,13 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 	if spendStopped {
 		slots = 0 // the run or the day has spent its budget; attempts in flight finish
 	}
-	ready := o.dispatchable(s.ReadyTickets(), o.opt.Now())
+	// The per-Goal budget is held to the same rule: the governor ran on step 1c's
+	// read of the log, so a charge that landed since is checked again here, on the
+	// state these tickets come from. The next pass's governor fails what is held.
+	ready := slices.DeleteFunc(o.dispatchable(s.ReadyTickets(), o.opt.Now()), func(t *state.Ticket) bool {
+		tokens, usd := o.goalBudgetReached(s.Goals[t.GoalID])
+		return tokens || usd
+	})
 	n := min(slots, len(ready))
 	if n > 0 {
 		// Record what the Gate has verified before this wave cuts its worktrees.
@@ -880,14 +886,24 @@ func (o *Orchestrator) decompose(j dispatchJob, worker string, subs []agent.Subt
 		return
 	}
 
+	// The children and the event that ends their parent are appended as one. A
+	// reader must never find a child without the charge for creating it (it would
+	// be dispatched past a spent Goal budget), nor a parent that names a child
+	// the log does not hold.
+	var events []api.Event
+	add := func(typ api.EventType, payload any) error {
+		ev, err := api.NewEvent(typ, "orchestrator", payload)
+		if err != nil {
+			return err
+		}
+		events = append(events, ev)
+		return nil
+	}
 	for _, c := range children {
 		if c.adopt {
 			continue // already exists; it is referenced in Children, not re-created
 		}
-		// A dropped child append is silent graph corruption: the parent is about
-		// to name it in Children, so the graph would reference a ticket that was
-		// never created.
-		if err := o.emit(api.TicketCreated, api.TicketCreatedPayload{
+		if err := add(api.TicketCreated, api.TicketCreatedPayload{
 			TicketID:       c.id,
 			GoalID:         j.goalID,
 			Title:          c.title,
@@ -900,9 +916,13 @@ func (o *Orchestrator) decompose(j dispatchJob, worker string, subs []agent.Subt
 			return
 		}
 	}
-	if err := o.emit(api.TicketDecomposed, api.TicketDecomposedPayload{
+	if err := add(api.TicketDecomposed, api.TicketDecomposedPayload{
 		TicketID: j.ticketID, Worker: worker, Children: childIDs, Tokens: u.tokens, Model: u.model, CostUSD: u.cost,
 	}); err != nil {
+		o.recordDispatchErr(fmt.Errorf("decompose %s: %w", j.ticketID, err))
+		return
+	}
+	if _, err := o.led.Update(func([]api.Event) ([]api.Event, error) { return events, nil }); err != nil {
 		o.recordDispatchErr(fmt.Errorf("decompose %s: %w", j.ticketID, err))
 	}
 }
@@ -923,6 +943,16 @@ func (o *Orchestrator) failDecompose(j dispatchJob, worker string, u usage, reas
 // childID builds a stable, hierarchical ticket ID for an emergent child.
 func childID(parentID, local string) string { return parentID + "/" + local }
 
+// goalBudgetReached reports which of the per-Goal budgets g has spent. A Goal
+// the log does not hold has spent nothing.
+func (o *Orchestrator) goalBudgetReached(g *state.Goal) (tokens, usd bool) {
+	if g == nil {
+		return false, false
+	}
+	return o.opt.MaxTokensPerGoal > 0 && g.TokensSpent >= o.opt.MaxTokensPerGoal,
+		o.opt.MaxUsdPerGoal > 0 && g.CostUSD(o.opt.Pricing) >= o.opt.MaxUsdPerGoal
+}
+
 // enforceBudgets is the spend governor (circuit breaker). Any Goal whose tickets
 // have spent at least MaxTokensPerGoal tokens stops here: its not-yet-dispatched
 // work (Pending/Ready) is failed so no further tokens are spent, while
@@ -933,9 +963,7 @@ func childID(parentID, local string) string { return parentID + "/" + local }
 func (o *Orchestrator) enforceBudgets(s *state.State) error {
 	for _, g := range sortedGoals(s) {
 		spentUSD := g.CostUSD(o.opt.Pricing)
-		tokenExceeded := o.opt.MaxTokensPerGoal > 0 && g.TokensSpent >= o.opt.MaxTokensPerGoal
-		usdExceeded := o.opt.MaxUsdPerGoal > 0 && spentUSD >= o.opt.MaxUsdPerGoal
-
+		tokenExceeded, usdExceeded := o.goalBudgetReached(g)
 		if !tokenExceeded && !usdExceeded {
 			continue
 		}
