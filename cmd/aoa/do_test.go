@@ -73,6 +73,9 @@ func doJSON(t *testing.T, args ...string) (api.DoResult, error) {
 	if strings.TrimSpace(out) != "" {
 		require.NoError(t, json.Unmarshal([]byte(out), &res), "stdout must be one JSON value: %s", out)
 	}
+	if err != nil {
+		t.Logf("aoa do: %v\n%s", err, out) // the test that wanted it to work needs the reason
+	}
 	return res, err
 }
 

@@ -32,24 +32,56 @@ type Worktree struct {
 // git runs a git command with a deterministic, config-independent identity so
 // commits/merges work even when the machine has no global git config.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	out, err := gitCmd(ctx, dir, args...).CombinedOutput()
-	if err != nil {
-		return string(out), fmt.Errorf("git %s: %w\n%s", strings.Join(args, " "), err, out)
+	var out bytes.Buffer
+	if err := runGit(ctx, dir, &out, &out, args...); err != nil {
+		return out.String(), fmt.Errorf("git %s: %w\n%s", strings.Join(args, " "), err, out.String())
 	}
-	return string(out), nil
+	return out.String(), nil
 }
 
 // gitStdout is git for reads whose output is parsed: it returns stdout only,
 // so a warning git prints on stderr can never be mistaken for a path.
 func gitStdout(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := gitCmd(ctx, dir, args...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
+	var stdout, stderr bytes.Buffer
+	if err := runGit(ctx, dir, &stdout, &stderr, args...); err != nil {
 		return "", fmt.Errorf("git %s: %w\n%s", strings.Join(args, " "), err, stderr.String())
 	}
-	return string(out), nil
+	return stdout.String(), nil
+}
+
+// How often, and how far apart, runGit tries while another worktree of the
+// repository is being created. That takes milliseconds.
+const (
+	gitTries = 15
+	gitPause = 20 * time.Millisecond
+)
+
+// runGit runs git into the two buffers, which may be the same one. Many commands
+// start by reading the entries of all the repository's worktrees, and die on one
+// that is half written because another process is adding it right now. They have
+// changed nothing by then, so they are run again.
+func runGit(ctx context.Context, dir string, stdout, stderr *bytes.Buffer, args ...string) error {
+	for try := 1; ; try++ {
+		cmd := gitCmd(ctx, dir, args...)
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		err := cmd.Run()
+		if err == nil || try == gitTries || !halfWrittenWorktree(stderr.String()) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(gitPause):
+		}
+		stdout.Reset()
+		stderr.Reset()
+	}
+}
+
+// halfWrittenWorktree recognises git's complaint about such an entry, by the
+// file it names, since the words around it are translated.
+func halfWrittenWorktree(msg string) bool {
+	return strings.Contains(msg, "worktrees/") && strings.Contains(msg, "/commondir")
 }
 
 // gitCmd builds a git command with the config-independent identity.
@@ -184,7 +216,12 @@ func (r *Repo) AddWorktreeFrom(ctx context.Context, dest, branch, base string) (
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return nil, fmt.Errorf("create worktree parent: %w", err)
 	}
-	if _, err := git(ctx, r.Dir, "worktree", "add", "-b", branch, dest, base); err != nil {
+	// Two steps, so that either can be tried again: `worktree add -b` that dies
+	// between them leaves the branch, and then refuses it for existing.
+	if _, err := git(ctx, r.Dir, "branch", "--no-track", branch, base); err != nil {
+		return nil, err
+	}
+	if _, err := git(ctx, r.Dir, "worktree", "add", dest, branch); err != nil {
 		return nil, err
 	}
 	return &Worktree{Path: dest, Branch: branch}, nil

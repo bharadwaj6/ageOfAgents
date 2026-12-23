@@ -103,6 +103,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Starting several tasks at once could cost one of them an attempt: git gives up when it meets a worktree that
+  another process is just creating. Such commands are now run again.
 - **Ctrl-C while a change was being tested** used up one of the task's attempts and, in local delivery mode,
   could leave the untested merge on the checked-out branch. The change now waits for the next run.
 - **Stopping `aoa` stops what the Gate's commands started**, not only the commands themselves.
