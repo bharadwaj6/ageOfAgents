@@ -40,6 +40,9 @@ living tracker for that work. Each PR ticks its own line.
 
 ### Resuming agent: start here
 
+The work under way is [v0.6.0](v0.6-plan.md), and that page has the next step. What follows is the tracker of
+the direction it builds on; come back to it when v0.6.0 is out.
+
 Take the first unticked item below.
 
 - Its dependencies are in the right-hand column. Branch from `main`, or stack on the dependency's
