@@ -1,0 +1,8 @@
+{
+  "name": "aoa",
+  "description": "Finish a list of coding tasks in the background, through crashes, broken builds and usage limits.",
+  "author": { "name": "Age of Agents" },
+  "homepage": "https://github.com/bharadwaj6/ageOfAgents",
+  "repository": "https://github.com/bharadwaj6/ageOfAgents",
+  "license": "MIT"
+}
