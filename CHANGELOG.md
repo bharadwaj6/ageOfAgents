@@ -88,7 +88,8 @@ All notable changes to this project are documented here. The format follows
   `max_usd_per_goal` and `max_tokens_per_goal` used to mean no limit and now means the default; a negative number
   means none.
 - **Agents no longer follow your personal instructions.** Claude Code agents get the project's settings, `CLAUDE.md`
-  and hooks, and not yours. How you sign in, your model and what you have denied still count.
+  and hooks, and not yours. How you sign in, your model and what you have denied still count. They may run your Gate's
+  commands, and every agent is told what these are.
 - **Agents cannot push by accident.** `git push` to the repository's remotes fails for them. Fetching works.
 - **The Gate has a time limit**, `verify_timeout`, 30 minutes by default. See
   [ADR 025](docs/design/adr/025-safe-without-being-told.md) for all four.

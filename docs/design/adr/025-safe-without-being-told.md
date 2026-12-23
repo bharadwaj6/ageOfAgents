@@ -24,6 +24,8 @@ Confining the agent would solve more than this. ADR 018 rejected building a sand
 2. **Agents get the project's instructions and not the person's**, where the harness can do that. Claude Code can. Of
    the personal settings `aoa` passes on how it signs in, its model, its sandbox and what it is denied. Codex cannot
    leave out a personal `AGENTS.md`. Every prompt therefore also says that personal instructions do not apply.
+   Claude Code may run the Gate's commands, which a personal setting used to allow or nothing did. `aoa` runs them on
+   the same code anyway.
 3. **Agents cannot push by accident.** They run with a git configuration in which pushing to the repository's
    remotes, or to another machine, leads nowhere. Fetching works, and so does pushing between local directories,
    which test suites do.

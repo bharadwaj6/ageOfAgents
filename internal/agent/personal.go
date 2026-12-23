@@ -18,6 +18,15 @@ var claudeKeeps = []string{
 	"sandbox",
 }
 
+// claudeSetup is how Claude Code is started for a task.
+func claudeSetup(task Task) (args, env []string, err error) {
+	args, env, err = claudePersonal()
+	if rules := claudeAllows(task.Checks); err == nil && len(rules) > 0 {
+		args = append(append(args, "--allowedTools"), rules...)
+	}
+	return args, env, err
+}
+
 // claudePersonal is how Claude Code is started without the personal
 // instructions, hooks, skills, plugins, permissions and memory of whoever runs
 // aoa. The project's own all apply. Of the personal settings, claudeKeeps, the
