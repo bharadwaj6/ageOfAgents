@@ -111,6 +111,7 @@ nav:
           - 022 Record sessions aoa did not start: design/adr/022-record-sessions-aoa-did-not-start.md
           - 023 "aoa do" needs no workspace: design/adr/023-do-needs-no-workspace.md
           - 024 An interruption is not a failure: design/adr/024-an-interruption-is-not-a-failure.md
+          - 025 Safe without being told: design/adr/025-safe-without-being-told.md
       - Metrics: design/metrics.md
       - Live evaluation: design/live_eval.md
       - Formal model (TLA+): design/formal/README.md

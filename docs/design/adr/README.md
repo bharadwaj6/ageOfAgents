@@ -32,3 +32,4 @@ ordinary engineering practice rather than research, and say so.
 | [022](022-record-sessions-aoa-did-not-start.md) | `aoa` records agent sessions it did not start: a read-only ledger of the repo's worktrees, in the repo (extends 001, 015) |
 | [023](023-do-needs-no-workspace.md) | `aoa do` needs no workspace: one command in any repository, one tested local branch, and a run directory that is an ordinary workspace (extends 015, 016) |
 | [024](024-an-interruption-is-not-a-failure.md) | An interruption is not a failure: a usage limit, an outage, a stop or a crash costs no attempt, and the next agent carries on in the same worktree (extends 001, 013) |
+| [025](025-safe-without-being-told.md) | Safe without being told: a spending limit is always on, agents get the project's instructions and not the person's, cannot push by accident, and the Gate has a time limit (amends 017, 018) |

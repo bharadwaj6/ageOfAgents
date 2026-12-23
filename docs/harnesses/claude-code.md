@@ -14,8 +14,14 @@ Needs the `claude` CLI on `$PATH` and authenticated.
 ## What aoa runs
 
 ```
-claude --permission-mode acceptEdits --output-format json -p "<prompt>"
+claude --setting-sources project --permission-mode acceptEdits --output-format json -p "<prompt>"
 ```
+
+- **`--setting-sources project`** leaves out what is personal to you: your own `CLAUDE.md`, hooks, skills, plugins and
+  allowed commands. Your saved memory is off as well. The project's `CLAUDE.md` and `.claude/` apply. From your own
+  settings `aoa` passes on `env`, the model and effort, the sign-in helpers, the sandbox and denied permissions. To
+  start it differently, set the whole command line in
+  [`[backends.claudecode]`](byo-cli.md), and `aoa` adds nothing to it.
 
 - **`--permission-mode acceptEdits`** is required. Without a permission mode, headless `claude -p` runs
   but declines to write files, so every Task fails with "agent produced no changes". The worktree is

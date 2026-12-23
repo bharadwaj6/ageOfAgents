@@ -24,7 +24,7 @@ property of the **harness**, not of `aoa`:
 |---|---|---|
 | `mock` | in-process fixture | nothing to confine — it runs no command a model chose, and never networks |
 | `codex` | `codex exec --json --sandbox workspace-write` | **the harness's own OS sandbox.** codex executes model-generated shell commands under a sandbox policy; `workspace-write` is the level that permits writes to the workspace. The policy's exact reach is codex's to document, and `aoa` does not verify it |
-| `claudecode` | `claude --permission-mode acceptEdits …` | file edits are auto-approved; no OS-level confinement |
+| `claudecode` | `claude --setting-sources project --permission-mode acceptEdits …` | file edits are auto-approved, and other commands only as far as the project's settings allow; no OS-level confinement |
 | `grok` | `grok --permission-mode bypassPermissions …` | nothing — permission prompts are bypassed wholesale |
 | `cursor` | `cursor-agent -p --force --trust …` | nothing — `--force` allows any command not explicitly denied |
 | `gemini` | `gemini --approval-mode yolo …` | nothing — `yolo` is the approval mode's off switch |
@@ -53,12 +53,24 @@ cmd.Dir = task.Worktree
 ```
 
 `cmd.Dir` sets the directory the command *starts* in. Nothing keeps it there. The command can `cd /`,
-read `~/.ssh`, write anywhere your user can write, open a network connection, or `git push`.
+read `~/.ssh`, write anywhere your user can write, or open a network connection.
+
+## What `aoa` does keep agents from
+
+These catch an agent that means well. None of them holds one that is set on getting out.
+
+- **Following your personal instructions.** Your own `CLAUDE.md`, hooks, skills, plugins, allowed commands and saved
+  memory are written for sessions with you. Claude Code agents get the project's instead. Of your settings they keep
+  how to sign in, the model, the sandbox and what you have denied. Codex has no way to leave out a personal
+  `AGENTS.md`, so there `aoa` only tells the agent that it does not apply.
+- **Pushing.** Agents run with a git configuration in which a push to any of the repository's remotes, or to another
+  machine, fails. An agent can undo that, or act on GitHub in another way, such as with `gh`.
+- **Spending without end.** A run stops at $5 for each task, or the same in tokens, unless you say otherwise.
+- **Starting more of themselves.** `aoa do` refuses to run inside an agent that `aoa` started.
 
 ## The agent inherits your environment
 
-None of the backends set `cmd.Env`, so every agent subprocess inherits the environment `aoa` was started
-with. If `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GITHUB_TOKEN` or your cloud credentials are exported in
+Every agent subprocess inherits the environment `aoa` was started with. If `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GITHUB_TOKEN` or your cloud credentials are exported in
 that shell, they are visible to the agent process. The CLI harnesses additionally read their own
 credential stores from your home directory, which is how they are authenticated at all.
 
@@ -105,7 +117,7 @@ limits above in mind.
 - **Scope the credentials** in the environment you launch `aoa` from.
 - **Use `codex`** if you want harness-level confinement without building your own.
 - **Set `sandbox = "docker"`** so the Gate's commands at least do not run on your host.
-- **Set budgets** (`max_usd_per_goal`, `[budget] usd_per_day`, `agent_timeout`). A runaway loop is a
+- **Set budgets that fit** (`max_usd_per_goal`, `[budget] usd_per_day`, `agent_timeout`). A runaway loop is a
   real cost, and on an unattended run the budget is the only thing that stops it. See
   [Configuration](config-reference.md).
 - **Use `require_approval`** when you want a human between the proposal and the merge.

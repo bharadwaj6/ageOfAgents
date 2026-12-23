@@ -106,12 +106,13 @@ batching in the merge queue is off in pr mode.
 
 ## Cost & safety governors
 
-All default to off/unlimited, so they never change behavior until set.
+The spending limits are always on ([ADR 025](design/adr/025-safe-without-being-told.md)). The other two are off, or
+without effect, until set.
 
 | Field | Type | Default | What it does | Set it when |
 |-------|------|---------|--------------|-------------|
-| `max_tokens_per_goal` | int | `0` (unlimited) | Per-Goal token budget; the spend governor stops dispatching a Goal's remaining work once it's crossed (circuit breaker). | Pointing a real backend at an open-ended Goal and you want a hard ceiling. |
-| `max_usd_per_goal` | float | `0` (unlimited) | Per-Goal **dollar** budget, counted from the cost the harness reports (claude's `total_cost_usd`), else from `[pricing]` — on a backend that reports no cost and no price for its models the spend is `$0` and this never trips. | You'd rather reason in money than tokens. |
+| `max_tokens_per_goal` | int | `50000000` | Per-Goal token budget; the spend governor stops dispatching a Goal's remaining work once it's crossed (circuit breaker). Tokens read from a cache count. `0` means the default, a negative number no limit. | Pointing a real backend at an open-ended Goal and you want a hard ceiling. |
+| `max_usd_per_goal` | float | `25.0` | As above, `0` for the default and negative for none. Per-Goal **dollar** budget, counted from the cost the harness reports (claude's `total_cost_usd`), else from `[pricing]` — on a backend that reports no cost and no price for its models the spend is `$0` and this never trips. | You'd rather reason in money than tokens. |
 | `retry_backoff` | duration string | `"0s"` (instant) | Base wait before re-dispatching a failed Task; grows exponentially per attempt. | A flaky Gate/agent is hammering retries. |
 | `crash_loop_threshold` | int | `3` | Give up on a Task after N **identical-reason** failures in a row, even under `max_attempts`. Inert while `≤ max_attempts`. | Distinguishing a flaky failure from a fundamentally-stuck one. |
 
@@ -162,6 +163,7 @@ shown; setting it here only changes the value. Leave them alone unless a real ru
 |-------|------|---------|--------------|-------------|
 | `poll_interval` | duration string | `"100ms"` | How long `aoa run` waits between reconcile passes while workers are still busy. Dispatch is asynchronous (ADR 013), so the loop polls; this trades responsiveness against wakeups. Rarely worth changing. | You are running very many short tasks and want tighter merge latency. |
 | `agent_timeout` | duration string | `"30m"` | Hard ceiling on a **single agent attempt**. Distinct from `stall_timeout`: a running Worker heartbeats, so that setting bounds *silence* while this bounds *runtime*. It is what stops a wedged agent CLI hanging the run forever, so keep it comfortably above how long a real task takes. | Your tasks are much larger or much smaller than the 30m default. |
+| `verify_timeout` | duration string | `"30m"` | How long the Gate may take for one change, all commands together. Past it the change is rejected with that as the reason, so a test that never ends does not hold up everything else. | Your test suite takes longer than 30 minutes. |
 | `stall_timeout` | duration string | `"2m"` | How long a Worker may go without progress before the Stall Detector restarts it. Workers emit a `Heartbeat` while running, so this bounds *dead* work, not merely slow work. | Your agent legitimately runs long and a crashed process should still be reaped promptly. |
 | `max_passes` | int | `1000` | Hard cap on reconcile passes in one `aoa run`. | A pathological graph is churning and you want it to give up sooner. |
 | `max_graph_depth` | int | `5` | How deep emergent decomposition may nest (graph governor, ADR 007). | Agents are over-decomposing instead of writing code. |

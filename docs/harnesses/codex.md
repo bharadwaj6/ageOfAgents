@@ -26,6 +26,10 @@ Two things here are easy to get wrong, and both fail quietly:
 - **`codex exec` defaults to a read-only sandbox.** Without `--sandbox workspace-write` the agent runs,
   changes nothing, and every Task fails with "agent produced no changes".
 
+Your personal `~/.codex/config.toml` applies, model included. So does a personal `~/.codex/AGENTS.md`, because codex has
+no way to leave it out. The prompt says that it does not apply, and the sandbox keeps the agent from the network and
+from `.git`, so it cannot push.
+
 `--json` gives the JSONL event stream that `aoa` reads token counts from. `-C/--cd` is deliberately not
 passed: `aoa` already runs the CLI with the worktree as its working directory.
 
