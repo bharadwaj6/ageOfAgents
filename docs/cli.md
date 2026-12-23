@@ -47,8 +47,8 @@ you look at the branch and merge it.
 | `--repo DIR` | `.` | the repository, or any directory inside it |
 | `--json` | `false` | print only the result, as one JSON line (`DoResult` in `pkg/api/contract.go`) |
 
-**The agent.** Claude Code if you are signed in to it, then Codex. With both, the second takes over a task
-the first one fails on.
+**The agent.** Claude Code if you are signed in to it, then Codex. With both, the second takes over when the
+first cannot go on, and gets a task that the first has failed twice.
 
 **The check.** The first of these that the root of the repository has:
 
@@ -67,8 +67,18 @@ no change could pass it. When nothing is found the tasks still land, and every l
 **Settings.** An `aoa.toml` at the root of the repository is respected ([reference](config-reference.md)),
 except for `repo` and `[delivery]`, which `aoa do` decides.
 
-**If it is interrupted,** what landed is on the branch and the rest is recorded. `aoa do --resume` finishes
-it, without repeating what landed.
+**When something goes wrong.** Only a wrong change uses up one of a task's attempts.
+
+| What happens | What `aoa do` does |
+|---|---|
+| an agent reaches its usage limit | the other agent carries on with the unfinished work, in the same directory |
+| every agent is at its limit | waits until the first one is back, if that is within six hours; otherwise stops and says when |
+| the connection or the model's service fails | the other agent carries on; with none, tries again after 15 seconds, then less and less often |
+| an agent is signed out | the other agent carries on; with none, stops and names the command to sign in |
+| the tests fail | the agent tries once more, knowing why; then the other agent gets one try |
+| you press Ctrl-C, or `aoa` or the machine dies | nothing is lost: `aoa do --resume` stops any agent left over and carries on from what was done |
+
+The design is [ADR 024](design/adr/024-an-interruption-is-not-a-failure.md).
 
 **Where things are.** Everything about a run is in `.aoa/runs/<run-id>/`, which git ignores. It is an
 ordinary workspace, so every command below works on it. `aoa status` shows the latest run, and

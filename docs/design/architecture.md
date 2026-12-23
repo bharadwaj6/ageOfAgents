@@ -169,7 +169,8 @@ deliberately small:
 
 `GoalSubmitted` · `TicketCreated` · `TicketDecomposed` · `TicketReady` · `TicketClaimed` · `WorkStarted` ·
 `Heartbeat` · `ProposalSubmitted` · `VerificationPassed` · `VerificationFailed` · `Merged` · `TicketFailed` ·
-`WorkerStalled` · `WorkerRestarted`. The optional human-in-the-loop approval gate (ADR 008) adds
+`WorkerStalled` · `WorkerRestarted` · `WorkInterrupted` (an attempt stopped by something that is not the
+task's fault, its work kept; ADR 024). The optional human-in-the-loop approval gate (ADR 008) adds
 `ApprovalRequested` · `ApprovalGranted` · `ApprovalDenied`. Cost/safety and steering add
 `GoalBudgetExceeded` (spend governor), `RegressionEscaped` (the Gate's measured blind spot),
 `GoalAmended` (mid-run steering), and `GoalCancelled` (withdraw a Goal so none of its work lands).

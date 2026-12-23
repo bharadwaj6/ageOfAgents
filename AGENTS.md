@@ -50,10 +50,11 @@ other target. The suite is hermetic: the `mock` backend never networks, and test
 |---|---|---|
 | `pkg/api` | Event envelope + typed payloads; the CLI's JSON contract (`contract.go`) | New event → payload type + `state.Apply` case; contract fields are additive only |
 | `internal/ledger` | Append-only JSONL Event Log | Keep `Append` safe across goroutines and processes (sidecar flock) |
+| `internal/proc` | Process groups: stop a command with everything it started, and find one left by a dead `aoa` | Agents and the Gate both run through it; Windows has no groups |
 | `internal/filelock` | Cross-platform advisory file lock | flock on unix, LockFileEx on Windows; lock sidecar files only |
 | `internal/state` | Replay → state, Task Graph readiness | Pure functions, no I/O |
-| `internal/orchestrator` | The Scheduler (single control loop) | Keep dispatch decoupled from the Merge Queue |
-| `internal/agent` | `Backend` interface, CLI presets, native `openai`/`anthropic`, `mock` | Keep `mock` deterministic |
+| `internal/orchestrator` | The Scheduler (single control loop); who does an attempt and what an interruption means (`recover.go`; ADR 024) | Keep dispatch decoupled from the Merge Queue |
+| `internal/agent` | `Backend` interface, CLI presets, native `openai`/`anthropic`, `mock`; which failures are not the task's (`unavailable.go`) | Keep `mock` deterministic |
 | `internal/worktree` | Git repo + isolated worktrees; read-only observation of any worktree (`observe.go`) | Git calls use the config-independent identity helper; parsed reads use `gitStdout` |
 | `internal/verify` | The Gate | Pure command runner, no orchestration logic |
 | `internal/mergequeue` | Verify → merge → rollback, disjoint-file batching | Must leave `main` green and linearizable |

@@ -21,7 +21,7 @@ config behaves exactly like the hermetic suite until you opt in.
 
 | Field | Type | Default | What it does |
 |-------|------|---------|--------------|
-| `fallback_backends` | list of string | `[]` | Ordered backend ids to try when the primary Backend returns an error (rate limits, API failures). The first success wins. |
+| `fallback_backends` | list of string | `[]` | Who takes a Task over from `backend`, in order: when it cannot be used (usage limit, outage, signed out), when it breaks down, and when the Gate has rejected its work twice. An agent that cannot be used costs the Task no attempt, and the next one carries on in the same worktree. With none left, `aoa` waits up to six hours for the first to come back ([ADR 024](design/adr/024-an-interruption-is-not-a-failure.md)). To reach a fallback after two rejections, `max_attempts` must be at least 3. |
 | `[backends.<name>]` | table | — | Defines a backend plugin usable as `backend = "<name>"`. A block here **shadows a built-in of the same name**, which is how a preset's flags get corrected without waiting for a release. |
 | `[backends.<name>].type` | string | — | `"openai_compatible"` for an OpenAI-shaped HTTP endpoint, or `"cli"` to drive any coding-agent CLI ([BYOHarness](harnesses/byo-cli.md)). |
 | `[backends.<name>].base_url` · `.model` · `.api_key_env` | string | — | For `type = "openai_compatible"`. |

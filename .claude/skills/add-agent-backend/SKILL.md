@@ -43,6 +43,10 @@ Then:
    in the README table. Mark it *verified* only if a real Goal actually went through it to a merge.
 3. Touch `parseCLIOutput` **only** if the CLI wraps its output in its own envelope (JSON with a usage
    block, say). Plain stdout needs no case.
+4. Find out what the CLI prints at a usage limit, signed out and with no network, by pointing it at a local
+   server that answers with each. Add that text to `TestClassifyKnowsWhatTheHarnessesSay`, and to the patterns
+   in `internal/agent/unavailable.go` if it is not recognised yet. Unrecognised, a limit costs the task its
+   attempts (ADR 024). A backend that is not a CLI returns `agent.Unavailable` itself.
 
 ## A non-CLI backend
 
