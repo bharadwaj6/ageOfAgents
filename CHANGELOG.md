@@ -76,6 +76,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **A Goal over its budget no longer starts another attempt.** The per-Goal spend governor read the log
+  early in a pass and the Scheduler read it again before dispatching, so a charge that landed in between
+  was missed and the Goal's next task ran, and could merge, past `max_tokens_per_goal` or
+  `max_usd_per_goal`. The budget is now checked again on the state that is dispatched from. A
+  decomposition's children are also appended in one write with the event that charges for them, so a
+  child is never visible before its cost.
 - **A precision-runner arm no longer ignores a failure inside it.** The image pull and each arm ran as a
   subshell on the left of `||`, which disables `set -e` for every command in that subshell, so a failed
   reset or a crashed `aoa eval` continued and wrote a status line anyway. Each now runs outside that
