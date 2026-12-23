@@ -84,7 +84,7 @@ func (p *progress) loop() {
 // clear wipes the counting line, and count draws it again.
 func (p *progress) clear() {
 	if p.live {
-		fmt.Fprint(p.out, "\r\033[K")
+		fmt.Fprintf(p.out, "\r\033[K")
 	}
 }
 
@@ -118,7 +118,7 @@ func (p *progress) count() {
 	if usd := p.s.Spend.CostUSD(p.pricing); usd > 0 {
 		line += fmt.Sprintf(" · $%.2f", usd)
 	}
-	fmt.Fprint(p.out, p.paint("2", line))
+	fmt.Fprintf(p.out, "%s", p.paint("2", line))
 }
 
 // apply folds an event into the run's state and returns the line that tells a
