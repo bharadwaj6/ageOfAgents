@@ -26,6 +26,7 @@ import (
 	"github.com/bharadwaj6/ageOfAgents/internal/agent"
 	"github.com/bharadwaj6/ageOfAgents/internal/ledger"
 	"github.com/bharadwaj6/ageOfAgents/internal/mergequeue"
+	"github.com/bharadwaj6/ageOfAgents/internal/proc"
 	"github.com/bharadwaj6/ageOfAgents/internal/state"
 	"github.com/bharadwaj6/ageOfAgents/internal/worktree"
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
@@ -33,29 +34,32 @@ import (
 
 // Options configures an Orchestrator. Zero values fall back to sane defaults.
 type Options struct {
-	Concurrency        int                // max Workers in flight (Concurrency Limit); default 4
-	MaxAttempts        int                // attempts per Task before failing; default 2
-	BestOfN            int                // max concurrent attempts per Task (Best-of-N parallel generation); default 1
-	Conventions        string             // injected into every agent prompt (Conventions)
-	WorktreeBase       string             // where per-ticket worktrees live; default <repo>/.git/aoa-worktrees
-	StallTimeout       time.Duration      // no-progress timeout for the Stall Detector; default 2m
-	AgentTimeout       time.Duration      // hard ceiling on one agent attempt; default 30m
-	PollInterval       time.Duration      // how long Run waits between passes while workers are busy; default 100ms
-	HeartbeatInterval  time.Duration      // how often a running Worker signals liveness; default 30s
-	MaxPasses          int                // safety bound on Scheduler passes in Run; default 1000
-	MaxGraphDepth      int                // max emergent decomposition depth (graph governor); default 5
-	MaxTicketsPerGoal  int                // max tickets a single Goal may spawn (graph governor); default 64
-	MaxFanOut          int                // max NEW children one decomposition may emit (graph governor); default 8
-	MaxTokensPerGoal   int                // per-Goal token budget; the spend governor stops a Goal past it; 0 = unlimited
-	MaxUsdPerGoal      float64            // per-Goal USD budget; 0 = unlimited
-	Pricing            map[string]float64 // maps model ID to USD per million tokens
-	RequireApproval    bool               // park each verified proposal for human approval before merge (ADR 008)
-	RetryBackoff       time.Duration      // base wait before re-dispatching a failed ticket (exponential per attempt); 0 = off
-	CrashLoopThreshold int                // N identical-reason verify failures in a row → give up even under MaxAttempts; default 3
-	Delivery           Delivery           // pull-request delivery (ADR 016); the zero value is local mode
-	RunBudget          state.Budget       // this run's limits (aoa run --max-usd/--max-tokens/--max-goals); zero = none
-	RunSince           int                // the run's window: events with a greater seq (the last seq when it started)
-	DayBudget          state.Budget       // the [budget] limits per UTC day; zero = none
+	Concurrency        int                     // max Workers in flight (Concurrency Limit); default 4
+	MaxAttempts        int                     // attempts per Task before failing; default 2
+	BestOfN            int                     // max concurrent attempts per Task (Best-of-N parallel generation); default 1
+	Conventions        string                  // injected into every agent prompt (Conventions)
+	WorktreeBase       string                  // where per-ticket worktrees live; default <repo>/.git/aoa-worktrees
+	StallTimeout       time.Duration           // no-progress timeout for the Stall Detector; default 2m
+	AgentTimeout       time.Duration           // hard ceiling on one agent attempt; default 30m
+	PollInterval       time.Duration           // how long Run waits between passes while workers are busy; default 100ms
+	HeartbeatInterval  time.Duration           // how often a running Worker signals liveness; default 30s
+	MaxPasses          int                     // safety bound on Scheduler passes in Run; default 1000
+	MaxGraphDepth      int                     // max emergent decomposition depth (graph governor); default 5
+	MaxTicketsPerGoal  int                     // max tickets a single Goal may spawn (graph governor); default 64
+	MaxFanOut          int                     // max NEW children one decomposition may emit (graph governor); default 8
+	MaxTokensPerGoal   int                     // per-Goal token budget; the spend governor stops a Goal past it; 0 = unlimited
+	MaxUsdPerGoal      float64                 // per-Goal USD budget; 0 = unlimited
+	Pricing            map[string]float64      // maps model ID to USD per million tokens
+	RequireApproval    bool                    // park each verified proposal for human approval before merge (ADR 008)
+	RetryBackoff       time.Duration           // base wait before re-dispatching a failed ticket (exponential per attempt); 0 = off
+	CrashLoopThreshold int                     // N identical-reason verify failures in a row → give up even under MaxAttempts; default 3
+	Delivery           Delivery                // pull-request delivery (ADR 016); the zero value is local mode
+	RunBudget          state.Budget            // this run's limits (aoa run --max-usd/--max-tokens/--max-goals); zero = none
+	Fallbacks          []agent.Backend         // who takes over from the Backend given to New, in order (ADR 024)
+	MaxAgentWait       time.Duration           // how long Run waits when no agent can be used; default 6h, past a 5-hour limit
+	OnWait             func(*UnavailableError) // told each time Run starts to wait for an agent, and what for; may be nil
+	RunSince           int                     // the run's window: events with a greater seq (the last seq when it started)
+	DayBudget          state.Budget            // the [budget] limits per UTC day; zero = none
 	Now                func() time.Time
 	Sleep              func(time.Duration) // injectable for tests; default time.Sleep
 	// draining is a test seam: when set, the Scheduler calls it with the IDs of
@@ -68,11 +72,15 @@ type Options struct {
 
 // Orchestrator owns one run of the control loop.
 type Orchestrator struct {
-	led     *ledger.Ledger
-	repo    *worktree.Repo
-	backend agent.Backend
-	mq      *mergequeue.Queue
-	opt     Options
+	led    *ledger.Ledger
+	repo   *worktree.Repo
+	agents []agent.Backend // in order of preference, at least one
+	mq     *mergequeue.Queue
+	opt    Options
+
+	// since is the last seq when the current Run began; the Scheduler goroutine's
+	// alone. An agent found signed out before it is asked again.
+	since int
 
 	// workers tracks dispatch goroutines. Dispatch is asynchronous across passes
 	// (ADR 013), so the WaitGroup belongs to the Orchestrator rather than to one
@@ -159,6 +167,9 @@ func New(led *ledger.Ledger, repo *worktree.Repo, backend agent.Backend, mq *mer
 	if opt.CrashLoopThreshold <= 0 {
 		opt.CrashLoopThreshold = 3
 	}
+	if opt.MaxAgentWait <= 0 {
+		opt.MaxAgentWait = 6 * time.Hour
+	}
 	if opt.WorktreeBase == "" {
 		opt.WorktreeBase = filepath.Join(repo.Dir, ".git", "aoa-worktrees")
 	}
@@ -169,7 +180,8 @@ func New(led *ledger.Ledger, repo *worktree.Repo, backend agent.Backend, mq *mer
 		opt.Sleep = time.Sleep
 	}
 	return &Orchestrator{
-		led: led, repo: repo, backend: backend, mq: mq, opt: opt,
+		led: led, repo: repo, mq: mq, opt: opt,
+		agents:        append([]agent.Backend{backend}, opt.Fallbacks...),
 		worktrees:     map[string]*worktree.Worktree{},
 		branched:      map[string]bool{},
 		deliveryTried: map[string]bool{},
@@ -200,6 +212,13 @@ func (o *Orchestrator) Run(ctx context.Context) (err error) {
 	// real agent takes longer than that. The bound still does its real job,
 	// which is to stop a run that keeps emitting events without converging.
 	o.deliveryTried = map[string]bool{} // each Run tries each pending delivery once
+	if o.since, err = o.lastSeq(); err != nil {
+		return err
+	}
+	if err := o.recoverOrphans(); err != nil {
+		return err
+	}
+	var waitingFrom time.Time // when Run began to wait for an agent; zero when it is not
 	for pass := 0; pass < o.opt.MaxPasses; {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -236,15 +255,34 @@ func (o *Orchestrator) Run(ctx context.Context) (err error) {
 			if o.budgetPaused() {
 				return nil
 			}
+			// Nobody to do the work now. Wait for the first agent to come back,
+			// unless that is too long for a command to sit there, looking at the
+			// log now and then: a Goal may be cancelled meanwhile.
+			now := o.opt.Now()
+			if e, waiting := o.awaitingAgent(s, now); waiting {
+				begins := waitingFrom.IsZero()
+				if begins {
+					waitingFrom = now
+				}
+				if e.Until.IsZero() || e.Until.Sub(waitingFrom) > o.opt.MaxAgentWait {
+					return e
+				}
+				if begins && o.opt.OnWait != nil {
+					o.opt.OnWait(e)
+				}
+				o.nap(ctx, min(e.Until.Sub(now), waitLook))
+				continue // waiting is not a pass
+			}
 			// If the only thing blocking progress is a retry backoff, wait for the
 			// nearest ticket to become dispatchable rather than failing the run.
-			if wait, ok := o.nextBackoffWait(s, o.opt.Now()); ok {
+			if wait, ok := o.nextBackoffWait(s, now); ok {
 				o.opt.Sleep(wait)
 				continue // waiting is not a pass
 			}
 			return fmt.Errorf("orchestrator made no progress but work is unsettled (seq %d)", s.LastSeq)
 		}
 		pass++
+		waitingFrom = time.Time{}
 	}
 	return fmt.Errorf("orchestrator exceeded %d passes", o.opt.MaxPasses)
 }
@@ -337,9 +375,10 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 	// The per-Goal budget is held to the same rule: the governor ran on step 1c's
 	// read of the log, so a charge that landed since is checked again here, on the
 	// state these tickets come from. The next pass's governor fails what is held.
-	ready := slices.DeleteFunc(o.dispatchable(s.ReadyTickets(), o.opt.Now()), func(t *state.Ticket) bool {
+	now := o.opt.Now()
+	ready := slices.DeleteFunc(o.dispatchable(s.ReadyTickets(), now), func(t *state.Ticket) bool {
 		tokens, usd := o.goalBudgetReached(s.Goals[t.GoalID])
-		return tokens || usd
+		return tokens || usd || o.pickAgent(s, t, now) == nil
 	})
 	n := min(slots, len(ready))
 	if n > 0 {
@@ -368,6 +407,10 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 			attempt:  t.Attempts + 1, // this dispatch is the next attempt
 			lastFail: t.LastFailOutput,
 			depCtx:   dependencyContext(s, t),
+			agent:    o.pickAgent(s, t, now),
+		}
+		if o.opt.BestOfN == 1 { // several workers on one ticket cannot share a worktree
+			job.checkout, job.unfinished = t.Checkout, unfinishedBecause[t.Interrupted]
 		}
 		o.workers.Add(1)
 		o.markDispatching(job.ticketID, 1)
@@ -420,6 +463,9 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 			return err
 		}
 		for i, t := range proposed {
+			if ctx.Err() != nil && !outcomes[i].Merged {
+				continue // stopped, not judged: the proposal waits for the next run
+			}
 			if err := o.applyMergeOutcome(ctx, t, outcomes[i]); err != nil {
 				return err
 			}
@@ -458,15 +504,19 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 	if s, err = o.loadState(); err != nil {
 		return err
 	}
-	now := o.opt.Now()
-	for _, t := range detectStalled(s, now, o.opt.StallTimeout) {
+	for _, t := range detectStalled(s, o.opt.Now(), o.opt.StallTimeout) {
+		// A worker of this process is alive whatever the clock says, and bounded by
+		// AgentTimeout: after the machine slept, every one of them looks silent.
+		if o.inFlightFor(t.ID) > 0 {
+			continue
+		}
 		if err := o.emit(api.WorkerStalled, api.WorkerStalledPayload{TicketID: t.ID, Worker: t.Worker}); err != nil {
 			return err
 		}
 		if err := o.emit(api.WorkerRestarted, api.WorkerRestartedPayload{TicketID: t.ID, Worker: t.Worker}); err != nil {
 			return err
 		}
-		o.cleanupWorktree(ctx, t.ID)
+		o.cleanupWorktree(ctx, t.ID, t.Checkout)
 	}
 	return nil
 }
@@ -499,6 +549,10 @@ type dispatchJob struct {
 	attempt  int
 	lastFail string // verifier output from the prior attempt; empty on the first try
 	depCtx   string // summaries of merged dependencies (blackboard read, ADR 006)
+	agent    agent.Backend
+	// checkout is the worktree of the interrupted attempt this one carries on
+	// from, and unfinished why that stopped; empty when there is none.
+	checkout, unfinished string
 }
 
 // markDispatching adjusts the in-flight count for a ticket.
@@ -612,9 +666,13 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		return
 	}
 
-	branch := "aoa/" + worktree.SanitizeBranch(j.ticketID) + "-" + ShortID()
-	dest := filepath.Join(o.opt.WorktreeBase, worktree.SanitizeBranch(branch))
-	wt, err := o.repo.AddWorktreeFrom(ctx, dest, branch, o.dispatchBase(j.goalID))
+	// Resolved once: the branch may move while the attempt runs.
+	base, err := o.repo.RevParse(ctx, o.dispatchBase(j.goalID))
+	var wt *worktree.Worktree
+	var unfinished bool
+	if err == nil {
+		wt, unfinished, err = o.workplace(ctx, j, base)
+	}
 	if err != nil {
 		o.failAttempt(ctx, j, worker, fmt.Sprintf("worktree: %v", err), usage{})
 		return
@@ -623,9 +681,11 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	o.worktrees[j.ticketID] = wt
 	o.mu.Unlock()
 
-	if err := o.emit(api.WorkStarted, api.WorkStartedPayload{TicketID: j.ticketID, Worker: worker, Worktree: dest}); err != nil {
+	if err := o.emit(api.WorkStarted, api.WorkStartedPayload{
+		TicketID: j.ticketID, Worker: worker, Worktree: wt.Path, Agent: j.agent.Name(), Resumed: unfinished,
+	}); err != nil {
 		// The worktree is already registered — drop it rather than leak it.
-		o.cleanupWorktree(ctx, j.ticketID)
+		o.cleanupWorktree(ctx, j.ticketID, "")
 		o.recordDispatchErr(fmt.Errorf("start work on %s: %w", j.ticketID, err))
 		return
 	}
@@ -636,16 +696,25 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	// only runs after the dispatch wave joins.
 	runCtx, cancelRun := context.WithTimeout(ctx, o.opt.AgentTimeout)
 	stopHeartbeat := o.startHeartbeat(j.ticketID, worker)
-	res, err := o.backend.Run(runCtx, agent.Task{
+	task := agent.Task{
 		TicketID:    j.ticketID,
 		Title:       j.title,
 		Goal:        j.goalText,
-		Worktree:    dest,
+		Worktree:    wt.Path,
 		Conventions: o.opt.Conventions,
 		Attempt:     j.attempt,
 		LastFailure: j.lastFail,
 		DepContext:  j.depCtx,
-	})
+		Started: func(pid int) {
+			if err := o.emit(api.Heartbeat, api.HeartbeatPayload{TicketID: j.ticketID, Worker: worker, PID: pid, Started: proc.Started(pid)}); err != nil {
+				o.recordDispatchErr(fmt.Errorf("record the agent of %s: %w", j.ticketID, err))
+			}
+		},
+	}
+	if unfinished {
+		task.Unfinished = j.unfinished
+	}
+	res, err := j.agent.Run(runCtx, task)
 	stopHeartbeat()
 	cancelRun()
 	if err != nil {
@@ -656,7 +725,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		// spent with the error (a CLI's own report, even on a non-zero exit),
 		// and it is charged like any other attempt. A harness killed by the
 		// timeout before it printed anything has nothing to report.
-		o.failAttempt(ctx, j, worker, fmt.Sprintf("agent: %v", err), usageOf(res))
+		o.agentFailed(ctx, j, worker, err, usageOf(res))
 		return
 	}
 
@@ -675,7 +744,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	}
 
 	if res.Invalidated {
-		o.cleanupWorktree(ctx, j.ticketID)
+		o.cleanupWorktree(ctx, j.ticketID, "")
 		if err := o.emit(api.TicketInvalidated, api.TicketInvalidatedPayload{
 			TicketID: j.ticketID,
 			Worker:   worker,
@@ -689,7 +758,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	// Emergent decomposition: the worker split this ticket into children rather
 	// than editing code. Extend the graph via the Shared Log; nothing to commit.
 	if len(res.Subtasks) > 0 {
-		o.cleanupWorktree(ctx, j.ticketID)
+		o.cleanupWorktree(ctx, j.ticketID, "")
 		o.decompose(j, worker, res.Subtasks, usageOf(res))
 		return
 	}
@@ -699,6 +768,9 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	spent := usageOf(res)
 
 	sha, changed, err := wt.Commit(ctx, commitMessage(j.title, j.ticketID))
+	if err == nil && !changed {
+		sha, changed, err = wt.Ahead(ctx, base) // the agent committed its work itself
+	}
 	if err != nil {
 		o.failAttempt(ctx, j, worker, fmt.Sprintf("commit: %v", err), spent)
 		return
@@ -711,10 +783,10 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	// The one append that must not vanish: without it the committed diff exists
 	// on a branch that nothing will ever look at again.
 	if err := o.emit(api.ProposalSubmitted, api.ProposalSubmittedPayload{
-		TicketID: j.ticketID, Worker: worker, Branch: branch, Commit: sha, Summary: res.Summary, Trace: res.Trace,
+		TicketID: j.ticketID, Worker: worker, Branch: wt.Branch, Commit: sha, Summary: res.Summary, Trace: res.Trace,
 		Tokens: spent.tokens, Model: spent.model, CostUSD: spent.cost,
 	}); err != nil {
-		o.recordDispatchErr(fmt.Errorf("propose %s (diff is on branch %s): %w", j.ticketID, branch, err))
+		o.recordDispatchErr(fmt.Errorf("propose %s (diff is on branch %s): %w", j.ticketID, wt.Branch, err))
 	}
 }
 
@@ -996,6 +1068,7 @@ func (o *Orchestrator) enforceBudgets(s *state.State) error {
 		for _, t := range doomed {
 			if err := o.emit(api.TicketFailed, api.TicketFailedPayload{
 				TicketID: t.ID, Worker: t.Worker, Reason: reason,
+				Worktree: o.preserveWorktree(t.ID, t.Checkout), // what an interrupted attempt left
 			}); err != nil {
 				return err
 			}
@@ -1052,7 +1125,7 @@ func (o *Orchestrator) dropCancelled(ctx context.Context, proposed []*state.Tick
 // failCancelled terminally fails a ticket whose Goal was cancelled. Nobody will
 // take the work over, so its worktree is removed rather than preserved.
 func (o *Orchestrator) failCancelled(ctx context.Context, t *state.Ticket) error {
-	o.cleanupWorktree(ctx, t.ID)
+	o.cleanupWorktree(ctx, t.ID, t.Checkout)
 	return o.emit(api.TicketFailed, api.TicketFailedPayload{TicketID: t.ID, Worker: t.Worker, Reason: "goal cancelled"})
 }
 
@@ -1084,6 +1157,9 @@ func (o *Orchestrator) processProposal(ctx context.Context, t *state.Ticket) err
 	}
 	if o.opt.RequireApproval && !t.Approved {
 		out, err := o.mq.DryRun(ctx, mergequeue.Proposal{TicketID: t.ID, Worker: t.Worker, Branch: t.Branch})
+		if ctx.Err() != nil {
+			return ctx.Err() // stopped, not judged: the proposal waits for the next run
+		}
 		if err != nil {
 			return o.rejectOrFail(ctx, t, t.Worker, fmt.Sprintf("merge queue: %v", err), "", out.Tree)
 		}
@@ -1101,6 +1177,9 @@ func (o *Orchestrator) processProposal(ctx context.Context, t *state.Ticket) err
 	}
 
 	out, err := o.mq.Process(ctx, mergequeue.Proposal{TicketID: t.ID, Worker: t.Worker, Branch: t.Branch})
+	if ctx.Err() != nil && !out.Merged {
+		return ctx.Err() // stopped, not judged: the proposal waits for the next run
+	}
 	if err != nil {
 		// Infrastructure failure: treat as a failed attempt.
 		return o.rejectOrFail(ctx, t, t.Worker, fmt.Sprintf("merge queue: %v", err), "", out.Tree)
@@ -1140,7 +1219,7 @@ func (o *Orchestrator) applyMergeOutcome(ctx context.Context, t *state.Ticket, o
 				return err
 			}
 		}
-		o.cleanupWorktree(ctx, t.ID)
+		o.cleanupWorktree(ctx, t.ID, t.Checkout)
 		return nil
 	}
 	return o.rejectOrFail(ctx, t, t.Worker, out.Reason, out.Output, out.Tree)
@@ -1182,16 +1261,16 @@ func (o *Orchestrator) rejectOrFail(ctx context.Context, t *state.Ticket, worker
 			Reason:   fmt.Sprintf("crash loop: %s (×%d)", reason, t.SameFailCount+1),
 			Output:   output,
 			Tree:     tree,
-			Worktree: o.preserveWorktree(t.ID),
+			Worktree: o.preserveWorktree(t.ID, t.Checkout),
 		})
 	}
 	if isLastWorker && t.Attempts >= o.opt.MaxAttempts {
 		return o.emit(api.TicketFailed, api.TicketFailedPayload{
 			TicketID: t.ID, Worker: worker, Reason: reason, Output: output, Tree: tree,
-			Worktree: o.preserveWorktree(t.ID),
+			Worktree: o.preserveWorktree(t.ID, t.Checkout),
 		})
 	}
-	o.cleanupWorktree(ctx, t.ID)
+	o.cleanupWorktree(ctx, t.ID, t.Checkout)
 	return o.emit(api.VerificationFailed, api.VerificationFailedPayload{TicketID: t.ID, Worker: worker, Reason: reason, Output: output, Tree: tree})
 }
 
@@ -1270,7 +1349,14 @@ func (o *Orchestrator) nextBackoffWait(s *state.State, now time.Time) (time.Dura
 // failAttempt handles a dispatch-time failure (before a proposal existed). A
 // retry cleans up the worktree; a terminal failure preserves it for a warm
 // handoff (the human can inspect/take over the agent's attempt).
+//
+// An attempt cut short because the run was told to stop has not failed: it is
+// interrupted, whatever error that surfaced as.
 func (o *Orchestrator) failAttempt(ctx context.Context, j dispatchJob, worker, reason string, u usage) {
+	if ctx.Err() != nil {
+		o.interrupt(j, worker, api.InterruptStopped, "aoa was stopped", time.Time{}, u)
+		return
+	}
 	s, err := o.loadState()
 	isLastWorker := true
 	if err == nil && s.Tickets[j.ticketID] != nil {
@@ -1279,14 +1365,14 @@ func (o *Orchestrator) failAttempt(ctx context.Context, j dispatchJob, worker, r
 
 	if isLastWorker && j.attempt >= o.opt.MaxAttempts {
 		if err := o.emit(api.TicketFailed, api.TicketFailedPayload{
-			TicketID: j.ticketID, Worker: worker, Reason: reason, Worktree: o.preserveWorktree(j.ticketID),
+			TicketID: j.ticketID, Worker: worker, Reason: reason, Worktree: o.preserveWorktree(j.ticketID, ""),
 			Tokens: u.tokens, Model: u.model, CostUSD: u.cost,
 		}); err != nil {
 			o.recordDispatchErr(fmt.Errorf("fail %s: %w", j.ticketID, err))
 		}
 		return
 	}
-	o.cleanupWorktree(ctx, j.ticketID)
+	o.cleanupWorktree(ctx, j.ticketID, "")
 	if err := o.emit(api.WorkerRestarted, api.WorkerRestartedPayload{
 		TicketID: j.ticketID, Worker: worker, Reason: reason, Tokens: u.tokens, Model: u.model, CostUSD: u.cost,
 	}); err != nil {
@@ -1325,12 +1411,22 @@ func (o *Orchestrator) startHeartbeat(ticketID, worker string) (stop func()) {
 	}
 }
 
-func (o *Orchestrator) cleanupWorktree(ctx context.Context, ticketID string) {
+// takeWorktree stops tracking a ticket's worktree and returns it, or nil when
+// there is none. left is where the log says it is, for a worktree that was made
+// by an earlier process.
+func (o *Orchestrator) takeWorktree(ctx context.Context, ticketID, left string) *worktree.Worktree {
 	o.mu.Lock()
 	wt := o.worktrees[ticketID]
 	delete(o.worktrees, ticketID)
 	o.mu.Unlock()
-	if wt != nil {
+	if wt == nil && left != "" {
+		wt, _ = o.repo.OpenWorktree(ctx, left) // nil when it is gone already
+	}
+	return wt
+}
+
+func (o *Orchestrator) cleanupWorktree(ctx context.Context, ticketID, left string) {
+	if wt := o.takeWorktree(ctx, ticketID, left); wt != nil {
 		_ = o.repo.Remove(ctx, wt)
 	}
 }
@@ -1338,15 +1434,16 @@ func (o *Orchestrator) cleanupWorktree(ctx context.Context, ticketID string) {
 // preserveWorktree drops the ticket from worktree tracking but leaves the
 // checkout on disk, returning its path (empty if none). Used on terminal
 // failure so a human can take over the agent's work (warm handoff).
-func (o *Orchestrator) preserveWorktree(ticketID string) string {
-	o.mu.Lock()
-	wt := o.worktrees[ticketID]
-	delete(o.worktrees, ticketID)
-	o.mu.Unlock()
-	if wt != nil {
+func (o *Orchestrator) preserveWorktree(ticketID, left string) string {
+	if wt := o.takeWorktree(context.Background(), ticketID, left); wt != nil {
 		return wt.Path
 	}
 	return ""
+}
+
+// worktreePath is where the worktree for branch goes.
+func (o *Orchestrator) worktreePath(branch string) string {
+	return filepath.Join(o.opt.WorktreeBase, worktree.SanitizeBranch(branch))
 }
 
 // --- helpers --------------------------------------------------------------
@@ -1372,6 +1469,7 @@ func (o *Orchestrator) emit(typ api.EventType, payload any) error {
 	if err != nil {
 		return err
 	}
+	ev.Timestamp = o.opt.Now().UTC() // the clock every wait is measured by
 	_, err = o.led.Append(ev)
 	return err
 }

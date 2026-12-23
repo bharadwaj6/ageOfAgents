@@ -129,7 +129,17 @@ type Ticket struct {
 	LastFailOutput string // verifier output of the most recent failure, fed back into the retry prompt
 	SameFailCount  int    // consecutive verification failures sharing LastFailReason
 	Worktree       string // preserved checkout of a terminally-failed attempt (warm handoff); empty otherwise
-	Spend                 // what every attempt at this ticket spent
+
+	// Who works on it, and how that has gone (ADR 024).
+	Agent         string            // Backend that made the latest attempt; empty on a log that does not say
+	AgentFailures int               // attempts Agent has failed since it took the ticket over
+	AgentErrored  bool              // the last of those broke down by itself, rather than being rejected
+	Interrupted   api.InterruptKind // why the latest attempt stopped part way; empty when it did not
+	Crashes       int               // times in a row that aoa died while an attempt at it was running
+	Checkout      string            // worktree of the latest attempt, until it is removed or handed over
+	AgentPID      int               // process of the latest attempt's harness; 0 when not recorded
+	AgentStarted  string            // when that process started, as the system prints it
+	Spend                           // what every attempt at this ticket spent
 }
 
 // State is the derived snapshot produced by folding events.
@@ -144,9 +154,45 @@ type State struct {
 	// BudgetsExhausted maps each budget window a BudgetExhausted closed (see
 	// BudgetWindow: "run", or "day:2026-09-20") to the seq of the latest one.
 	BudgetsExhausted map[string]int `json:"budgets_exhausted,omitempty"`
+	// Agents holds what is known of each Backend that has been unusable, by name.
+	Agents map[string]*AgentHold `json:"agents,omitempty"`
 	// Sessions are agent sessions aoa observed but did not start (ADR 022),
 	// keyed by session ID.
 	Sessions map[string]*Session `json:"sessions,omitempty"`
+}
+
+// AgentHold is why and for how long a Backend is not to be used.
+type AgentHold struct {
+	Kind   api.InterruptKind
+	Reason string    // what the agent said
+	Until  time.Time // when it is tried again; zero for one that is signed out
+	Seq    int       // seq of the WorkInterrupted that set it
+	Count  int       // holds in a row, without a finished attempt in between
+}
+
+// AgentHeld returns the hold the named Backend is under at now, or nil when it
+// can be used. since is where the current run began on the log: an agent that was
+// signed out before it is worth asking again.
+func (s *State) AgentHeld(name string, since int, now time.Time) *AgentHold {
+	h := s.Agents[name]
+	switch {
+	case h == nil:
+		return nil
+	case h.Kind == api.InterruptSignedOut:
+		if h.Seq <= since {
+			return nil
+		}
+	case !now.Before(h.Until):
+		return nil
+	}
+	return h
+}
+
+// endAttempt records that the worktree of the latest attempt is no longer its:
+// it was removed, or handed over to a person.
+func (t *Ticket) endAttempt() {
+	t.Checkout, t.Interrupted = "", ""
+	t.AgentPID, t.AgentStarted = 0, ""
 }
 
 // New returns an empty State.
@@ -275,6 +321,11 @@ func (s *State) Apply(e api.Event) error {
 		if t := s.Tickets[p.TicketID]; t != nil {
 			t.Status = StatusRunning
 			t.LastActivity = e.Timestamp
+			if p.Agent != t.Agent {
+				t.Agent, t.AgentFailures, t.AgentErrored = p.Agent, 0, false
+			}
+			t.endAttempt()
+			t.Checkout = p.Worktree
 		}
 
 	case api.Heartbeat:
@@ -284,6 +335,9 @@ func (s *State) Apply(e api.Event) error {
 		}
 		if t := s.Tickets[p.TicketID]; t != nil {
 			t.LastActivity = e.Timestamp
+			if p.PID != 0 {
+				t.AgentPID, t.AgentStarted = p.PID, p.Started
+			}
 		}
 
 	case api.ProposalSubmitted:
@@ -300,6 +354,15 @@ func (s *State) Apply(e api.Event) error {
 				t.Commit = p.Commit
 				t.Summary = p.Summary
 				t.Trace = p.Trace
+			}
+			t.Crashes = 0
+			// It works. A limit or an outage still runs its time: another worker may
+			// have met it since this one last asked for anything.
+			if h := s.Agents[t.Agent]; h != nil {
+				h.Count = 0
+				if h.Kind == api.InterruptSignedOut {
+					delete(s.Agents, t.Agent)
+				}
 			}
 			t.LastActivity = e.Timestamp
 		}
@@ -345,6 +408,9 @@ func (s *State) Apply(e api.Event) error {
 				t.SameFailCount = 1
 			}
 			t.LastFailOutput = p.Output
+			t.AgentFailures++
+			t.AgentErrored = false
+			t.endAttempt()
 			t.Worker = ""
 			t.Branch, t.Commit, t.Summary, t.Trace = "", "", "", ""
 			t.LastActivity = e.Timestamp
@@ -358,6 +424,7 @@ func (s *State) Apply(e api.Event) error {
 		if t := s.Tickets[p.TicketID]; t != nil {
 			t.Status = StatusMerged
 			t.ActiveWorkers = nil
+			t.endAttempt()
 			t.Commit = p.Commit
 			t.LastActivity = e.Timestamp
 			// In PR delivery mode the merge landed on the Goal's own branch.
@@ -390,6 +457,7 @@ func (s *State) Apply(e api.Event) error {
 				t.LastFailReason, t.LastFailOutput = p.Reason, p.Output
 			}
 			t.Worktree = p.Worktree // preserved checkout for a warm handoff ("" if none)
+			t.endAttempt()
 		}
 
 	case api.ApprovalRequested:
@@ -504,10 +572,13 @@ func (s *State) Apply(e api.Event) error {
 			t.Worker = ""
 			t.Branch, t.Commit, t.Trace = "", "", ""
 			t.LastActivity = e.Timestamp
+			t.endAttempt()
 			// Carry the failure forward: the next attempt gets to see what went
 			// wrong, and repeated identical failures trip the crash-loop breaker
 			// instead of quietly burning the whole attempt budget.
 			if p.Reason != "" {
+				t.AgentFailures++
+				t.AgentErrored = true
 				if p.Reason == t.LastFailReason {
 					t.SameFailCount++
 				} else {
@@ -517,6 +588,44 @@ func (s *State) Apply(e api.Event) error {
 				t.LastFailOutput = p.Reason
 			}
 		}
+
+	case api.WorkInterrupted:
+		var p api.WorkInterruptedPayload
+		if err := e.DecodePayload(&p); err != nil {
+			return err
+		}
+		if t := s.Tickets[p.TicketID]; t != nil {
+			t.ActiveWorkers = removeWorker(t.ActiveWorkers, p.Worker)
+			if len(t.ActiveWorkers) == 0 && (t.Status == StatusClaimed || t.Status == StatusRunning) {
+				t.Status = StatusReady
+			}
+			// Not an attempt at the task that failed: it is not counted as one, and
+			// what the last failed attempt left to learn from stays.
+			t.Attempts = max(t.Attempts-1, 0)
+			t.Worker = ""
+			t.endAttempt()
+			t.Interrupted, t.Checkout = p.Kind, p.Worktree
+			if p.Kind == api.InterruptCrashed {
+				t.Crashes++
+			}
+			t.LastActivity = e.Timestamp
+		}
+		if p.Agent != "" && (p.Kind == api.InterruptSignedOut || !p.Until.IsZero()) {
+			if s.Agents == nil {
+				s.Agents = map[string]*AgentHold{}
+			}
+			h := s.Agents[p.Agent]
+			if h == nil {
+				h = &AgentHold{}
+				s.Agents[p.Agent] = h
+			}
+			// Several workers meet the same outage at once; that is one hold.
+			if !e.Timestamp.Before(h.Until) {
+				h.Count++
+			}
+			h.Kind, h.Reason, h.Until, h.Seq = p.Kind, p.Reason, p.Until, e.Seq
+		}
+
 	case api.TicketInvalidated:
 		var p api.TicketInvalidatedPayload
 		if err := e.DecodePayload(&p); err != nil {
@@ -531,6 +640,7 @@ func (s *State) Apply(e api.Event) error {
 			}
 			t.Worker = ""
 			t.Branch, t.Commit, t.Trace = "", "", ""
+			t.endAttempt()
 			t.LastActivity = e.Timestamp
 			if p.Reason != "" {
 				t.LastFailReason = "invalidated: " + p.Reason

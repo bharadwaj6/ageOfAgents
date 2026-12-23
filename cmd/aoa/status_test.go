@@ -708,7 +708,10 @@ func TestGovernorAndStatusAgree(t *testing.T) {
 		add(1, api.ProposalSubmitted, api.ProposalSubmittedPayload{TicketID: "g1-impl/a", Worker: "w4", Commit: "c2", Tokens: 600, Model: "m-small"}).
 		add(1, api.VerificationPassed, api.VerificationPassedPayload{TicketID: "g1-impl/a", Worker: "w3"}).
 		add(0, api.Merged, api.MergedPayload{TicketID: "g1-impl/a", Worker: "w3", Commit: "c1"}).
-		// g2: an attempt that errored and was charged what it reported.
+		// g2: an attempt cut short by a usage limit, which still cost something, then
+		// one that errored and was charged what it reported.
+		add(1, api.TicketClaimed, api.TicketClaimedPayload{TicketID: "g2-impl", Worker: "w0"}).
+		add(1, api.WorkInterrupted, api.WorkInterruptedPayload{TicketID: "g2-impl", Worker: "w0", Agent: "a", Kind: api.InterruptLimit, Tokens: 250, Model: "m-small", CostUSD: 0.25}).
 		add(1, api.TicketClaimed, api.TicketClaimedPayload{TicketID: "g2-impl", Worker: "w5"}).
 		add(3, api.TicketFailed, api.TicketFailedPayload{TicketID: "g2-impl", Worker: "w5", Reason: "agent: exit status 1", Tokens: 900, Model: "m-small", CostUSD: 0.5})
 
@@ -721,7 +724,7 @@ func TestGovernorAndStatusAgree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("statusView: %v", err)
 	}
-	want := map[string]int{"g1": 300 + 700 + 400 + 600, "g2": 900}
+	want := map[string]int{"g1": 300 + 700 + 400 + 600, "g2": 250 + 900}
 	var tokens int
 	for _, gv := range v.Goals {
 		g := s.Goals[gv.ID]

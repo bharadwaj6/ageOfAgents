@@ -211,6 +211,12 @@ func emitTicket(ctx context.Context, tr trace.Tracer, tid string, t *ticketAgg) 
 					aspan.SetAttributes(attrs...)
 				}
 			}
+		case api.WorkerRestarted, api.WorkInterrupted:
+			if aspan != nil {
+				aspan.SetStatus(codes.Error, endedBecause(e))
+				aspan.End(trace.WithTimestamp(e.Timestamp))
+				aspan = nil
+			}
 		case api.VerificationFailed:
 			if aspan != nil {
 				var p api.VerificationFailedPayload
@@ -240,6 +246,17 @@ func emitTicket(ctx context.Context, tr trace.Tracer, tid string, t *ticketAgg) 
 		aspan.End(trace.WithTimestamp(end))
 	}
 	span.End(trace.WithTimestamp(end))
+}
+
+// endedBecause is the reason recorded on an event that ends an attempt.
+func endedBecause(e api.Event) string {
+	var p struct {
+		Reason string `json:"reason"`
+	}
+	if e.DecodePayload(&p) != nil {
+		return ""
+	}
+	return p.Reason
 }
 
 // emitMetrics publishes the computed views as OTLP gauges under the aoa.* name

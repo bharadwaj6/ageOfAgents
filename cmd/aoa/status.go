@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -129,6 +130,11 @@ func statusView(events []api.Event, pricing map[string]float64, day state.Budget
 		}
 		v.Goals = append(v.Goals, gv)
 	}
+	for _, name := range slices.Sorted(maps.Keys(s.Agents)) {
+		if h := s.AgentHeld(name, 0, time.Now()); h != nil {
+			v.AgentsHeld = append(v.AgentsHeld, api.AgentHeld{Name: name, Kind: h.Kind, Reason: h.Reason, Until: h.Until})
+		}
+	}
 	if !day.IsZero() {
 		today := state.Day(time.Now())
 		u := state.DayUsage(events, today)
@@ -161,6 +167,7 @@ func ticketView(t *state.Ticket, pricing map[string]float64) api.TicketView {
 		Tokens:   t.TokensSpent,
 		Depth:    t.Depth,
 		CostUSD:  t.CostUSD(pricing),
+		Agent:    t.Agent,
 	}
 	switch t.Status {
 	case state.StatusProposed, state.StatusAwaiting, state.StatusMerged:
@@ -305,6 +312,13 @@ func renderStatus(w io.Writer, v api.StatusView) error {
 				fmt.Fprintf(&b, "      take over: cd %s\n", t.Worktree)
 			}
 		}
+	}
+
+	if len(v.AgentsHeld) > 0 {
+		b.WriteString("\n")
+	}
+	for _, h := range v.AgentsHeld {
+		fmt.Fprintf(&b, "agent %s\n", holdLine(h.Name, h.Kind, h.Until, h.Reason))
 	}
 
 	fmt.Fprintf(&b, "\ntotal: tokens=%d  wall=%.1fs", v.Totals.Tokens, v.Totals.WallSeconds)

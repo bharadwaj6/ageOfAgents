@@ -182,11 +182,9 @@ func TestBudgetIsReadWhereTheDispatchDecisionIsMade(t *testing.T) {
 // timestamps, so it survives across runs and resets when the UTC day does.
 func TestDayBudgetCountsGoalsAndResetsNextDay(t *testing.T) {
 	pass := verify.Verifier{Commands: []verify.Command{{"true"}}}
-	// The window is counted from event timestamps, which carry the real clock
-	// (api.NewEvent), so the injected clock has to sit on the same UTC day as the
-	// events the run writes — otherwise its own spend falls outside the window it
-	// is checking and nothing ever trips. Pinned to a fixed date, this passed only
-	// on the day it was written.
+	// The window is counted from event timestamps. The Scheduler stamps its events
+	// with the injected clock; the Goals submitted below carry the real one, so
+	// the two have to start on the same UTC day.
 	day1 := time.Now().UTC()
 	now := day1
 	o, h := setup(t, agent.NewMock(), pass, Options{
@@ -209,7 +207,9 @@ func TestDayBudgetCountsGoalsAndResetsNextDay(t *testing.T) {
 	now = day1.Add(24 * time.Hour)
 	require.NoError(t, o.Run(context.Background()))
 	require.Equal(t, 2, startedGoals(t, h), "a new day starts the Goal that was held back")
-	require.Len(t, budgetEvents(t, h), 1, "the new day has not tripped anything")
+	trips = budgetEvents(t, h)
+	require.Len(t, trips, 2, "and with it the new day's one Goal is spent too")
+	require.Equal(t, state.Day(now), trips[1].Day)
 }
 
 // A budget already spent is not an error: the next run under it ends cleanly,

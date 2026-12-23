@@ -213,7 +213,7 @@ func TestBuildOrchestratorPreflightsPRDelivery(t *testing.T) {
 			led, err := ledger.Open(ws.ledgerPath)
 			require.NoError(t, err)
 
-			o, err := buildOrchestrator(ws, led, state.Budget{})
+			o, err := buildOrchestrator(ws, led, state.Budget{}, nil)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				return

@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -10,6 +12,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/bharadwaj6/ageOfAgents/internal/proc"
 )
 
 // subtaskFence is the fenced-block tag the agent uses to return a decomposition
@@ -130,16 +135,35 @@ type CLI struct {
 	Bin  string   // binary to invoke
 	Args []string // args inserted verbatim before the prompt
 	// run executes the command and returns its stdout and stderr apart;
-	// injectable for tests. dir is the working directory. Defaults to a real
-	// exec.CommandContext runner.
+	// injectable for tests. dir is the working directory. nil is runCLI.
 	run func(ctx context.Context, dir, name string, args ...string) (stdout, stderr string, err error)
+}
+
+// runCLI is the real runner. It keeps stdout and stderr apart, so the envelope
+// on stdout is parsed without whatever the harness warned about on stderr, and
+// calls started, when there is one, with the process it launched.
+func runCLI(ctx context.Context, started func(pid int), dir, name string, args ...string) (string, string, error) {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Dir = dir
+	proc.Group(cmd)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Start()
+	if err == nil {
+		if started != nil {
+			started(cmd.Process.Pid)
+		}
+		err = cmd.Wait()
+	}
+	return stdout.String(), stderr.String(), err
 }
 
 // NewCLI builds a backend for any CLI harness. This is what `[backends.<name>]
 // type = "cli"` in aoa.toml reaches: the same type the built-in presets use, so
 // a harness aoa has never heard of is not a second-class citizen.
 func NewCLI(name, bin string, args []string) *CLI {
-	return &CLI{name: name, Bin: bin, Args: args, run: defaultRunner}
+	return &CLI{name: name, Bin: bin, Args: args}
 }
 
 // Name implements Backend.
@@ -150,7 +174,9 @@ func (c *CLI) Name() string { return c.name }
 func (c *CLI) Run(ctx context.Context, task Task) (Result, error) {
 	runner := c.run
 	if runner == nil {
-		runner = defaultRunner
+		runner = func(ctx context.Context, dir, name string, args ...string) (string, string, error) {
+			return runCLI(ctx, task.Started, dir, name, args...)
+		}
 	}
 
 	prompt := BuildPrompt(task)
@@ -163,11 +189,25 @@ func (c *CLI) Run(ctx context.Context, task Task) (Result, error) {
 	if model == "" {
 		model = c.name
 	}
+	detail, reported := failureDetail(stdout, stderr)
+	if err == nil && reported {
+		err = errReported // claude has said "is_error" with an exit status of 0
+	}
 	if err != nil {
+		// A harness that was stopped by its caller has not failed at anything,
+		// whatever it last printed. One that ran out of time has, when the last
+		// thing it reported was an error: codex waits for a lost network for as
+		// long as it is let.
+		if ctx.Err() == nil || reported && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if u := classify(detail, time.Now()); u != nil {
+				u.Err = err
+				return Result{Tokens: tokens, Model: model, CostUSD: cost}, fmt.Errorf("%s: %w", c.name, u)
+			}
+		}
 		// Say what the harness said: "exit status 1" alone gave a human nothing
 		// to act on, and cost two retries on a harness that was merely signed
 		// out.
-		if detail := failureDetail(joinOutput(stdout, stderr)); detail != "" {
+		if detail != "" {
 			return Result{Tokens: tokens, Model: model, CostUSD: cost}, fmt.Errorf("%s: %w: %s", c.name, err, detail)
 		}
 		return Result{Tokens: tokens, Model: model, CostUSD: cost}, fmt.Errorf("%s: %w", c.name, err)
@@ -224,7 +264,7 @@ func CLIPreset(name string) (*CLI, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &CLI{name: name, Bin: p.bin, Args: p.args, run: defaultRunner}, true
+	return &CLI{name: name, Bin: p.bin, Args: p.args}, true
 }
 
 // CLIPresetBin reports the binary a preset needs on $PATH, so callers can check
@@ -540,8 +580,13 @@ func BuildPrompt(task Task) string {
 		b.WriteString("\n")
 	}
 	fmt.Fprintf(&b, "Task: %s\n\n", task.Title)
+	if task.Unfinished != "" {
+		fmt.Fprintf(&b, "This task was already begun, then interrupted: %s. What was done so far is in this directory, "+
+			"most likely uncommitted. Look at `git status`, `git diff` and `git log -3` first, then carry on from there: "+
+			"keep what is right, finish what is missing, and do not start over.\n\n", task.Unfinished)
+	}
 	if task.Attempt > 1 && task.LastFailure != "" {
-		fmt.Fprintf(&b, "This is attempt %d. Your previous attempt failed the verification Gate "+
+		fmt.Fprintf(&b, "This is attempt %d. The previous attempt failed the verification Gate "+
 			"with the output below. Diagnose the cause and fix it; do not repeat the same mistake.\n\n",
 			task.Attempt)
 		b.WriteString("Previous Gate output:\n")
@@ -570,33 +615,56 @@ func BuildPrompt(task Task) string {
 
 const maxFailureDetail = 400
 
-// failureDetail explains a non-zero exit from what the harness printed. A JSON
-// {"type":"error","message":...} line wins (the last one, as a harness may
-// retry before giving up); otherwise the tail of the output is used, since
-// Run passes stdout followed by stderr and the cause is printed last.
-func failureDetail(out string) string {
-	out = strings.TrimSpace(out)
-	if out == "" {
-		return ""
-	}
+// errReported stands in for an exit status when a harness exits 0 and says in
+// its own output that the run failed.
+var errReported = errors.New("the agent reported an error")
+
+// failureDetail explains a failed run from what the harness printed. reported is
+// true when the harness itself says that the run ended in an error, in one of the
+// shapes the supported ones use:
+//
+//   - claude's envelope, with is_error and the message in result;
+//   - codex's stream, whose last event is an error or a failed turn.
+//
+// Otherwise the detail is the tail of the output, stderr last, since the cause is
+// printed last. A JSON {"type":"error"} line earlier in it still wins.
+func failureDetail(stdout, stderr string) (detail string, reported bool) {
 	msg := ""
-	for _, line := range strings.Split(out, "\n") {
-		var env struct {
+	for _, line := range strings.Split(strings.TrimSpace(joinOutput(stdout, stderr)), "\n") {
+		var ev struct {
 			Type    string `json:"type"`
 			Message string `json:"message"`
+			Error   struct {
+				Message string `json:"message"`
+			} `json:"error"`
+			IsError bool   `json:"is_error"`
+			Result  string `json:"result"`
 		}
-		if json.Unmarshal([]byte(strings.TrimSpace(line)), &env) == nil && env.Type == "error" && env.Message != "" {
-			msg = env.Message
+		if !strings.HasPrefix(strings.TrimSpace(line), "{") || json.Unmarshal([]byte(line), &ev) != nil {
+			continue // not an event: a banner, or a log line on stderr
+		}
+		reported = true
+		switch {
+		case ev.Type == "error" && ev.Message != "":
+			msg = ev.Message
+		case ev.Type == "turn.failed" && ev.Error.Message != "":
+			msg = ev.Error.Message
+		case ev.IsError:
+			if ev.Result != "" {
+				msg = ev.Result
+			}
+		default:
+			reported = false // it went on after whatever error came before
 		}
 	}
 	if msg == "" {
-		msg = tailLines(out, maxFailureDetail)
+		msg = tailLines(strings.TrimSpace(joinOutput(stdout, stderr)), maxFailureDetail)
 	}
 	msg = strings.TrimSpace(msg)
 	if len(msg) > maxFailureDetail {
 		msg = strings.ToValidUTF8(msg[:maxFailureDetail], "") + "…"
 	}
-	return msg
+	return msg, reported
 }
 
 // tailLines returns at most max trailing bytes of s, trimmed to a line boundary

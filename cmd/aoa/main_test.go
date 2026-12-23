@@ -249,7 +249,7 @@ func TestRunEveryStopsOnCancel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open ledger: %v", err)
 	}
-	o, err := buildOrchestrator(ws, led, state.Budget{})
+	o, err := buildOrchestrator(ws, led, state.Budget{}, nil)
 	if err != nil {
 		t.Fatalf("buildOrchestrator: %v", err)
 	}

@@ -8,18 +8,17 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/bharadwaj6/ageOfAgents/internal/agent"
 	"github.com/bharadwaj6/ageOfAgents/internal/config"
 	"github.com/bharadwaj6/ageOfAgents/internal/ledger"
+	"github.com/bharadwaj6/ageOfAgents/internal/orchestrator"
 	"github.com/bharadwaj6/ageOfAgents/internal/state"
 	"github.com/bharadwaj6/ageOfAgents/internal/verify"
 	"github.com/bharadwaj6/ageOfAgents/internal/worktree"
@@ -81,7 +80,7 @@ func cmdDo(args []string) error {
 		return &exitError{code: 2, err: err}
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := untilStopped()
 	defer stop()
 
 	top, err := repoRoot(ctx, o.repo)
@@ -201,8 +200,9 @@ func startRun(ctx context.Context, top string, tasks []string, o doOptions, out 
 func runConfig(top, base string, o doOptions) (config.Config, error) {
 	cfg := config.Default()
 	cfg.Backend, cfg.Verify = "", nil
-	if own := filepath.Join(top, config.FileName); fileExists(own) {
-		loaded, err := config.Load(own)
+	own := fileExists(filepath.Join(top, config.FileName))
+	if own {
+		loaded, err := config.Load(filepath.Join(top, config.FileName))
 		if err != nil {
 			return cfg, err
 		}
@@ -250,6 +250,11 @@ func runConfig(top, base string, o doOptions) (config.Config, error) {
 	}
 	if o.parallel > 0 {
 		cfg.Concurrency = o.parallel
+	}
+	// An agent hands a task on after failing it twice, so with one standing by
+	// two attempts would never reach it.
+	if !own && len(cfg.FallbackBackends) > 0 {
+		cfg.MaxAttempts = 3
 	}
 	return cfg, nil
 }
@@ -482,7 +487,7 @@ func driveRun(ctx context.Context, ws workspace, o doOptions, out io.Writer) err
 	show := newProgress(out, before, cfg.Pricing)
 	led.SetAppendHook(show.observe)
 	err = withSchedulerLock(ws, led, true, func() error {
-		orch, err := buildOrchestrator(ws, led, state.Budget{USD: o.maxUSD, Tokens: o.maxTokens})
+		orch, err := buildOrchestrator(ws, led, state.Budget{USD: o.maxUSD, Tokens: o.maxTokens}, show.waiting)
 		if err != nil {
 			return err
 		}
@@ -494,7 +499,14 @@ func driveRun(ctx context.Context, ws workspace, o doOptions, out io.Writer) err
 		return &exitError{code: exitSchedulerBusy, err: fmt.Errorf("run %s is already going in another process — follow it with `aoa status %s --watch`", id, id)}
 	}
 	interrupted := ctx.Err() != nil
-	if err != nil && !interrupted {
+	reason := "the run reached its spending limit" // the one way Run ends early without an error
+	var gone *orchestrator.UnavailableError
+	switch {
+	case interrupted:
+		reason = "it was stopped"
+	case errors.As(err, &gone):
+		reason = gone.Error()
+	case err != nil:
 		return fmt.Errorf("%w\n\nNothing that landed is lost. Carry on with: aoa do --resume %s", err, id)
 	}
 
@@ -510,7 +522,9 @@ func driveRun(ctx context.Context, ws workspace, o doOptions, out io.Writer) err
 		Schema: api.ContractVersion, RunID: id, Path: ws.root, Base: cfg.Delivery.Base,
 		Check: gateString(cfg.Verify), Interrupted: !v.Settled, Goal: views[0],
 	}
-	if v.Settled {
+	if res.Interrupted {
+		res.Reason = reason
+	} else {
 		if err := tidyRun(repo, ws, res.Goal); err != nil {
 			fmt.Fprintf(os.Stderr, "aoa: could not tidy up after the run: %v\n", err)
 		}
@@ -546,10 +560,12 @@ func doOutcome(res api.DoResult, interrupted bool) error {
 	switch {
 	case landed == total && !res.Interrupted:
 		return nil
-	case interrupted && res.Interrupted:
-		return &exitError{code: exitInterrupted, err: fmt.Errorf("stopped with %d of %s landed — carry on with: aoa do --resume %s", landed, plural(total, "task"), res.RunID)}
 	case res.Interrupted:
-		return fmt.Errorf("stopped with %d of %s landed: the run reached its spending limit — carry on with: aoa do --resume %s", landed, plural(total, "task"), res.RunID)
+		err := fmt.Errorf("stopped with %d of %s landed: %s\nCarry on with: aoa do --resume %s", landed, plural(total, "task"), res.Reason, res.RunID)
+		if interrupted {
+			return &exitError{code: exitInterrupted, err: err}
+		}
+		return err
 	default:
 		return fmt.Errorf("%d of %s did not land", total-landed, plural(total, "task"))
 	}

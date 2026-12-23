@@ -93,7 +93,7 @@ func TestContractWireShape(t *testing.T) {
 			name: "DoResult",
 			value: DoResult{
 				Schema: ContractVersion, RunID: "g-1a2b3c4d", Path: "/repo/.aoa/runs/g-1a2b3c4d",
-				Base: "c0ffee0", Check: "go test ./...", Interrupted: true,
+				Base: "c0ffee0", Check: "go test ./...", Interrupted: true, Reason: "it was stopped",
 				Goal: GoalView{
 					ID: "g-1a2b3c4d", Text: "add a greeting", Source: "do",
 					SubmittedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),

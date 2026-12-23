@@ -171,7 +171,7 @@ func Compute(events []api.Event) Metrics {
 			if len(active) > m.MaxConcurrentWorkers {
 				m.MaxConcurrentWorkers = len(active)
 			}
-		case api.ProposalSubmitted, api.TicketDecomposed, api.TicketFailed, api.WorkerRestarted, api.WorkerStalled:
+		case api.ProposalSubmitted, api.TicketDecomposed, api.TicketFailed, api.WorkerRestarted, api.WorkInterrupted, api.WorkerStalled:
 			delete(active, id)
 			if e.Type == api.ProposalSubmitted {
 				propSeq[id] = e.Seq

@@ -1212,7 +1212,7 @@ func TestDecomposeSurfacesLedgerFailures(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(ledgerPath, 0o644) })
 
 	o.decompose(
-		dispatchJob{ticketID: "g1-impl", goalID: "g1", title: "t"},
+		dispatchJob{ticketID: "g1-impl", goalID: "g1", title: "t", agent: agent.NewMock()},
 		"worker/g1-impl",
 		[]agent.Subtask{{LocalID: "a", Title: "first"}},
 		usage{tokens: 100, model: "m"},
@@ -1237,7 +1237,7 @@ func TestFailDecomposeSurfacesLedgerFailures(t *testing.T) {
 	require.NoError(t, os.Chmod(ledgerPath, 0o444))
 	t.Cleanup(func() { _ = os.Chmod(ledgerPath, 0o644) })
 
-	o.failDecompose(dispatchJob{ticketID: "g1-impl", goalID: "g1"}, "worker/g1-impl", usage{}, "would cycle")
+	o.failDecompose(dispatchJob{ticketID: "g1-impl", goalID: "g1", agent: agent.NewMock()}, "worker/g1-impl", usage{}, "would cycle")
 
 	if err := o.takeDispatchErr(); err == nil {
 		t.Fatal("failDecompose swallowed a ledger append failure")
