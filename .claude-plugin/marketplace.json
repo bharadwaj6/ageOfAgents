@@ -1,0 +1,12 @@
+{
+  "name": "age-of-agents",
+  "description": "Hand a list of coding tasks to agents and get back one tested branch.",
+  "owner": { "name": "Age of Agents" },
+  "plugins": [
+    {
+      "name": "aoa",
+      "source": "./plugin",
+      "description": "Finish a list of coding tasks in the background, through crashes, broken builds and usage limits."
+    }
+  ]
+}

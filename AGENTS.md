@@ -64,6 +64,7 @@ other target. The suite is hermetic: the `mock` backend never networks, and test
 | `internal/config` | `aoa.toml` loading | New field → default in `Default()` |
 | `cmd/aoa` | Tiny stdlib CLI; `aoa do` (`do.go`, `progress.go`; ADR 023) and what it finds out by itself (`detect.go`), one-Scheduler lock (`lock.go`), status projection (`status.go`), local web view (`ui.go`, embedded `ui/`; ADR 021), sessions ledger (`sessions.go`; ADR 022) | No CLI framework; document new commands in `docs/cli.md` |
 | `scripts/` | Eval + benchmark harnesses, installer | Not covered by `make check`; keep runnable from a clean clone |
+| `plugin/`, `.claude-plugin/` | The plug-in for Claude Code and Codex: two skills ([docs/plugin.md](docs/plugin.md)) | Codex shows its model only the names of skills, so a name has to say what it is for. Skills name only commands and flags that exist; `cmd/aoa/plugin_test.go` checks |
 | `examples/github-issues` | Reference GitHub Issues front door (bash+gh+jq) | Uses only the CLI JSON contract; conformance test in `cmd/aoa/frontdoor_test.go` |
 
 ## Conventions
@@ -85,4 +86,4 @@ Step-by-step for specific jobs lives in `.claude/skills/` — read the matching 
 | `add-agent-backend` | adding or changing an agent backend or CLI harness |
 | `add-event-or-metric` | adding a lifecycle event, state field, metric or span |
 | `publish-docs-site` | editing `docs/`, adding a page, or fixing an MkDocs build |
-| `delegating-work-to-aoa` | driving the `aoa` CLI itself to get a change gated |
+| [`plugin/skills/run-coding-tasks`](plugin/skills/run-coding-tasks/SKILL.md) | getting work done with the `aoa` CLI itself |

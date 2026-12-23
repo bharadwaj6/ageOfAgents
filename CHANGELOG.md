@@ -22,6 +22,9 @@ All notable changes to this project are documented here. The format follows
   they are recorded as `WorkInterrupted`. `status --json` reports the `agent` of every task and, in
   `agents_held`, who cannot be used and until when.
   ([ADR 024](docs/design/adr/024-an-interruption-is-not-a-failure.md))
+- **A plug-in for Claude Code and Codex**, installable from this repository. Your agent writes the tasks, runs
+  `aoa do` in the background and reports what came back, and tests its own subagents' branches together with
+  `aoa combine`. See [docs/plugin.md](docs/plugin.md). It replaces the `delegating-work-to-aoa` skill.
 - **`aoa combine <branches>` tests finished branches together.** For work any agent has already done, such as
   the branches Claude Code's subagents leave. They are merged in a throwaway copy and your tests run once. If
   that fails, it finds the branch that breaks, says whether it is broken by itself or only together with the
@@ -80,6 +83,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- `aoa do` refuses to start inside an agent that `aoa` started, so tasks cannot be passed on without end. Agents
+  find `AOA_INSIDE=1` in their environment. In a sandbox that protects `.git`, it says that this is the reason.
 - **`aoa run` waits for a usage limit to end** when every agent is at one and the first is back within six
   hours. It used to fail the tasks. It says on stderr what it is waiting for.
 - **`fallback_backends` is decided for each attempt, and recorded.** The next agent takes over at a limit, an

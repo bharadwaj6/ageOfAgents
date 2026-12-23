@@ -1,5 +1,8 @@
 # Codex (OpenAI)
 
+This page is about Codex doing the tasks. To run `aoa` from a Codex session, see
+[Use it from your agent](../plugin.md).
+
 **Status: verified end to end.** A Goal was run through this backend on 2026-08-24 with
 `codex-cli 0.139.0`, produced a proposal, passed the Gate and merged — 590,623 tokens across 2
 attempts, 141.7s wall.

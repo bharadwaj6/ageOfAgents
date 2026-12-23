@@ -1,5 +1,8 @@
 # Claude Code
 
+This page is about Claude Code doing the tasks. To run `aoa` from a Claude Code session, see
+[Use it from your agent](../plugin.md).
+
 **Status: verified.**
 
 ```toml
