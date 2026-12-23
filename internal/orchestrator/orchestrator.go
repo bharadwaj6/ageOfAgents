@@ -657,6 +657,19 @@ func (o *Orchestrator) dispatchBase(goalID string) string {
 	return o.verifiedBase
 }
 
+// checks are the Gate's commands, for the agent to know and to run. In a sandbox
+// they are for another machine than the one the agent is on.
+func (o *Orchestrator) checks() [][]string {
+	if o.mq == nil || o.mq.Verifier.Sandbox != "" {
+		return nil
+	}
+	var out [][]string
+	for _, c := range o.mq.Verifier.Commands {
+		out = append(out, c)
+	}
+	return out
+}
+
 // noPushConfig is the git configuration of the agents, written by the first
 // dispatch of a run. Getting their work out is aoa's job (ADR 016).
 func (o *Orchestrator) noPushConfig(ctx context.Context) (string, error) {
@@ -730,6 +743,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		LastFailure: j.lastFail,
 		DepContext:  j.depCtx,
 		Env:         []string{"GIT_CONFIG_GLOBAL=" + noPush},
+		Checks:      o.checks(),
 		Started: func(pid int) {
 			if err := o.emit(api.Heartbeat, api.HeartbeatPayload{TicketID: j.ticketID, Worker: worker, PID: pid, Started: proc.Started(pid)}); err != nil {
 				o.recordDispatchErr(fmt.Errorf("record the agent of %s: %w", j.ticketID, err))

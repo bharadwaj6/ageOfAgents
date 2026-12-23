@@ -138,10 +138,9 @@ type CLI struct {
 	// run executes the command and returns its stdout and stderr apart;
 	// injectable for tests. dir is the working directory. nil is runCLI.
 	run func(ctx context.Context, dir, name string, args ...string) (stdout, stderr string, err error)
-	// personal returns arguments that go before Args and environment variables,
-	// with which the harness leaves out what is personal to whoever runs aoa.
-	// nil when the harness has no way to.
-	personal func() (args, env []string, err error)
+	// setup returns arguments that go before Args, and environment variables, for
+	// one task. nil when the harness needs none.
+	setup func(Task) (args, env []string, err error)
 }
 
 // InsideEnv is set for every agent CLI aoa starts, and with it for what that
@@ -190,9 +189,9 @@ func (c *CLI) Name() string { return c.name }
 // worktree. The agent is expected to edit files in place.
 func (c *CLI) Run(ctx context.Context, task Task) (Result, error) {
 	var before, env []string
-	if c.personal != nil {
+	if c.setup != nil {
 		var err error
-		if before, env, err = c.personal(); err != nil {
+		if before, env, err = c.setup(task); err != nil {
 			return Result{}, fmt.Errorf("%s: %w", c.name, err)
 		}
 	}
@@ -254,7 +253,7 @@ type cliPreset struct {
 	reportsUsage bool
 	// preflight runs once before the first dispatch, after the $PATH check.
 	preflight func()
-	personal  func() (args, env []string, err error) // see CLI.personal
+	setup     func(Task) (args, env []string, err error) // see CLI.setup
 	// login is the argv, after bin, of a command that exits 0 only when the
 	// harness is signed in and makes no model call. Empty when it has none.
 	login []string
@@ -274,7 +273,7 @@ type cliPreset struct {
 // been run end to end by this project; `[backends.<name>]` in aoa.toml shadows
 // a preset, so a wrong flag can be corrected without waiting for a release.
 var cliPresets = map[string]cliPreset{
-	"claudecode": {bin: "claude", args: defaultClaudeArgs, personal: claudePersonal, reportsUsage: true, login: []string{"auth", "status"}, signIn: "claude auth login", auto: 1},
+	"claudecode": {bin: "claude", args: defaultClaudeArgs, setup: claudeSetup, reportsUsage: true, login: []string{"auth", "status"}, signIn: "claude auth login", auto: 1},
 	"grok":       {bin: "grok", args: defaultGrokArgs, reportsUsage: true, preflight: EnsureGrokLeader},
 	"codex":      {bin: "codex", args: defaultCodexArgs, reportsUsage: true, login: []string{"login", "status"}, signIn: "codex login", auto: 2},
 	"cursor":     {bin: "cursor-agent", args: defaultCursorArgs},
@@ -287,7 +286,7 @@ func CLIPreset(name string) (*CLI, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &CLI{name: name, Bin: p.bin, Args: p.args, personal: p.personal}, true
+	return &CLI{name: name, Bin: p.bin, Args: p.args, setup: p.setup}, true
 }
 
 // CLIPresetBin reports the binary a preset needs on $PATH, so callers can check
@@ -624,8 +623,11 @@ func BuildPrompt(task Task) string {
 	} else {
 		b.WriteString("Make the necessary code changes in this working directory. ")
 	}
-	b.WriteString("Keep changes minimal and ensure the project still builds and its tests pass. " +
-		"Your result is taken from this directory and tested, so do not push, open a pull request, merge, or change " +
+	b.WriteString("Keep changes minimal and ensure the project still builds and its tests pass. ")
+	if lines := checkLines(task.Checks); len(lines) > 0 {
+		fmt.Fprintf(&b, "Your result is accepted only if this passes, so run it yourself before you finish: `%s`. ", strings.Join(lines, " && "))
+	}
+	b.WriteString("Your result is taken from this directory and tested, so do not push, open a pull request, merge, or change " +
 		"another branch. Follow the repository's own instruction files; instructions from the home directory of the " +
 		"user, which are meant for sessions with them, do not apply here.\n\n")
 	b.WriteString("If this task is too large to implement in one focused change, do NOT edit any " +

@@ -14,7 +14,7 @@ Needs the `claude` CLI on `$PATH` and authenticated.
 ## What aoa runs
 
 ```
-claude --setting-sources project --permission-mode acceptEdits --output-format json -p "<prompt>"
+claude --setting-sources project --allowedTools "Bash(go test:*)" … --permission-mode acceptEdits --output-format json -p "<prompt>"
 ```
 
 - **`--setting-sources project`** leaves out what is personal to you: your own `CLAUDE.md`, hooks, skills, plugins and
@@ -23,6 +23,9 @@ claude --setting-sources project --permission-mode acceptEdits --output-format j
   start it differently, set the whole command line in
   [`[backends.claudecode]`](byo-cli.md), and `aoa` adds nothing to it.
 
+- **`--allowedTools`** lets it run your Gate's commands, with other arguments too, so that it can run a single test.
+  Without that a headless Claude Code is refused every command that changes something, and would never have run what it
+  wrote. Allow more in the project's `.claude/settings.json`.
 - **`--permission-mode acceptEdits`** is required. Without a permission mode, headless `claude -p` runs
   but declines to write files, so every Task fails with "agent produced no changes". The worktree is
   the agent's sandbox; the Gate, not the agent, decides what merges.
