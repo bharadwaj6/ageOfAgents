@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -137,6 +138,10 @@ type CLI struct {
 	// run executes the command and returns its stdout and stderr apart;
 	// injectable for tests. dir is the working directory. nil is runCLI.
 	run func(ctx context.Context, dir, name string, args ...string) (stdout, stderr string, err error)
+	// personal returns arguments that go before Args and environment variables,
+	// with which the harness leaves out what is personal to whoever runs aoa.
+	// nil when the harness has no way to.
+	personal func() (args, env []string, err error)
 }
 
 // InsideEnv is set for every agent CLI aoa starts, and with it for what that
@@ -144,13 +149,19 @@ type CLI struct {
 // which would hand its task on to more agents, and those to more again.
 const InsideEnv = "AOA_INSIDE"
 
+// childEnv is the environment of what an agent runs for task: aoa's own, extra,
+// and what aoa sets for all of them, which wins.
+func childEnv(task Task, extra ...string) []string {
+	return slices.Concat(os.Environ(), extra, task.Env, []string{InsideEnv + "=1"})
+}
+
 // runCLI is the real runner. It keeps stdout and stderr apart, so the envelope
 // on stdout is parsed without whatever the harness warned about on stderr, and
 // calls started, when there is one, with the process it launched.
-func runCLI(ctx context.Context, started func(pid int), dir, name string, args ...string) (string, string, error) {
+func runCLI(ctx context.Context, started func(pid int), env []string, dir, name string, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), InsideEnv+"=1")
+	cmd.Env = env
 	proc.Group(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -178,15 +189,20 @@ func (c *CLI) Name() string { return c.name }
 // Run implements Backend: it builds a prompt and invokes the agent in the
 // worktree. The agent is expected to edit files in place.
 func (c *CLI) Run(ctx context.Context, task Task) (Result, error) {
+	var before, env []string
+	if c.personal != nil {
+		var err error
+		if before, env, err = c.personal(); err != nil {
+			return Result{}, fmt.Errorf("%s: %w", c.name, err)
+		}
+	}
 	runner := c.run
 	if runner == nil {
 		runner = func(ctx context.Context, dir, name string, args ...string) (string, string, error) {
-			return runCLI(ctx, task.Started, dir, name, args...)
+			return runCLI(ctx, task.Started, childEnv(task, env...), dir, name, args...)
 		}
 	}
-
-	prompt := BuildPrompt(task)
-	args := append(append([]string{}, c.Args...), prompt)
+	args := slices.Concat(before, c.Args, []string{BuildPrompt(task)})
 
 	// The output is read even on a non-zero exit: a harness that errored part
 	// way through still reports what it spent, and that spend is charged.
@@ -238,6 +254,7 @@ type cliPreset struct {
 	reportsUsage bool
 	// preflight runs once before the first dispatch, after the $PATH check.
 	preflight func()
+	personal  func() (args, env []string, err error) // see CLI.personal
 	// login is the argv, after bin, of a command that exits 0 only when the
 	// harness is signed in and makes no model call. Empty when it has none.
 	login []string
@@ -257,7 +274,7 @@ type cliPreset struct {
 // been run end to end by this project; `[backends.<name>]` in aoa.toml shadows
 // a preset, so a wrong flag can be corrected without waiting for a release.
 var cliPresets = map[string]cliPreset{
-	"claudecode": {bin: "claude", args: defaultClaudeArgs, reportsUsage: true, login: []string{"auth", "status"}, signIn: "claude auth login", auto: 1},
+	"claudecode": {bin: "claude", args: defaultClaudeArgs, personal: claudePersonal, reportsUsage: true, login: []string{"auth", "status"}, signIn: "claude auth login", auto: 1},
 	"grok":       {bin: "grok", args: defaultGrokArgs, reportsUsage: true, preflight: EnsureGrokLeader},
 	"codex":      {bin: "codex", args: defaultCodexArgs, reportsUsage: true, login: []string{"login", "status"}, signIn: "codex login", auto: 2},
 	"cursor":     {bin: "cursor-agent", args: defaultCursorArgs},
@@ -270,7 +287,7 @@ func CLIPreset(name string) (*CLI, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &CLI{name: name, Bin: p.bin, Args: p.args}, true
+	return &CLI{name: name, Bin: p.bin, Args: p.args, personal: p.personal}, true
 }
 
 // CLIPresetBin reports the binary a preset needs on $PATH, so callers can check
@@ -607,7 +624,10 @@ func BuildPrompt(task Task) string {
 	} else {
 		b.WriteString("Make the necessary code changes in this working directory. ")
 	}
-	b.WriteString("Keep changes minimal and ensure the project still builds and its tests pass.\n\n")
+	b.WriteString("Keep changes minimal and ensure the project still builds and its tests pass. " +
+		"Your result is taken from this directory and tested, so do not push, open a pull request, merge, or change " +
+		"another branch. Follow the repository's own instruction files; instructions from the home directory of the " +
+		"user, which are meant for sessions with them, do not apply here.\n\n")
 	b.WriteString("If this task is too large to implement in one focused change, do NOT edit any " +
 		"files. Instead, decompose it: output a single fenced block exactly like\n\n")
 	b.WriteString("```" + subtaskFence + "\n" +

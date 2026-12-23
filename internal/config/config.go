@@ -107,10 +107,11 @@ type Config struct {
 	RequireApproval bool `toml:"require_approval"`
 	// MaxTokensPerGoal caps the LLM tokens a single Goal may spend before the
 	// spend governor stops dispatching its remaining work (circuit breaker).
-	// 0 = unlimited (default).
+	// Not set, or 0 ⇒ DefaultMaxTokensPerGoal; negative ⇒ no limit.
 	MaxTokensPerGoal int `toml:"max_tokens_per_goal"`
 	// MaxUsdPerGoal caps the dollar amount a single Goal may spend.
-	// Requires [pricing] to be set. 0 = unlimited (default).
+	// Counts what the Backend reports, else [pricing]. Not set, or 0 ⇒
+	// DefaultMaxUsdPerGoal; negative ⇒ no limit.
 	MaxUsdPerGoal float64 `toml:"max_usd_per_goal"`
 	// RetryBackoff is the base wait before re-dispatching a failed ticket, as a
 	// duration string (e.g. "2s"); the wait grows exponentially per attempt.
@@ -143,6 +144,10 @@ type Config struct {
 	// is what stops a wedged agent CLI hanging the run indefinitely, so it wants
 	// to be generous — well above how long a real task takes. Empty ⇒ default 30m.
 	AgentTimeout string `toml:"agent_timeout"`
+	// VerifyTimeout is how long the Gate may take for one change, all commands
+	// together, as a duration string. Past it the change is rejected, with that as
+	// the reason. Empty ⇒ default 30m.
+	VerifyTimeout string `toml:"verify_timeout"`
 	// PollInterval is how long `aoa run` waits between reconcile passes while
 	// workers are still in flight, as a duration string. Dispatch is
 	// asynchronous (ADR 013) so the loop polls rather than blocking on a wave;
@@ -185,6 +190,14 @@ type Config struct {
 	Budget BudgetConfig `toml:"budget"`
 }
 
+// What one Goal may spend when aoa.toml does not say. A limit in tokens as well,
+// because not every Backend reports dollars. Tokens include those read from a
+// cache, which are most of them and cost a tenth or less.
+const (
+	DefaultMaxUsdPerGoal    = 25.0
+	DefaultMaxTokensPerGoal = 50_000_000
+)
+
 // Default returns a config with sensible defaults: an offline mock Backend and
 // a Go build+test Gate.
 func Default() Config {
@@ -198,8 +211,10 @@ func Default() Config {
 			{"go", "build", "./..."},
 			{"go", "test", "./..."},
 		},
-		Delivery: DeliveryConfig{Mode: "local"},
-		Budget:   BudgetConfig{}, // every limit off; require_run_budget false
+		MaxUsdPerGoal:    DefaultMaxUsdPerGoal,
+		MaxTokensPerGoal: DefaultMaxTokensPerGoal,
+		Delivery:         DeliveryConfig{Mode: "local"},
+		Budget:           BudgetConfig{}, // every limit off; require_run_budget false
 	}
 }
 
@@ -264,6 +279,12 @@ func (c Config) withDefaults() Config {
 	}
 	if c.Verify == nil {
 		c.Verify = d.Verify
+	}
+	if c.MaxUsdPerGoal == 0 {
+		c.MaxUsdPerGoal = d.MaxUsdPerGoal
+	}
+	if c.MaxTokensPerGoal == 0 {
+		c.MaxTokensPerGoal = d.MaxTokensPerGoal
 	}
 	if c.Delivery.Mode == "" {
 		c.Delivery.Mode = d.Delivery.Mode

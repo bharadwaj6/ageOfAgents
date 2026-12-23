@@ -26,6 +26,8 @@ type Task struct {
 	// Started, when set, is called with the process ID of the harness a Backend
 	// launched, so that it can be found again if aoa itself dies.
 	Started func(pid int)
+	// Env is added to the environment of whatever the Backend runs for the Task.
+	Env []string
 }
 
 // Subtask is a child unit of work a Backend proposes when it decides a Task is

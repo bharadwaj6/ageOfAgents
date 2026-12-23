@@ -190,7 +190,7 @@ func TestDefaultRunnerSeparatesStderr(t *testing.T) {
 	if _, err := exec.LookPath("sh"); err != nil {
 		t.Skip("no sh on PATH")
 	}
-	stdout, stderr, err := runCLI(context.Background(), nil, t.TempDir(), "sh", "-c",
+	stdout, stderr, err := runCLI(context.Background(), nil, nil, t.TempDir(), "sh", "-c",
 		`echo '{"result":"ok","usage":{"total_tokens":7}}'; echo warning >&2`)
 	if err != nil {
 		t.Fatalf("runCLI: %v", err)

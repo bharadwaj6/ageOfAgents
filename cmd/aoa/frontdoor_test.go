@@ -29,7 +29,19 @@ func TestMain(m *testing.M) {
 	if err := os.Unsetenv(agent.InsideEnv); err != nil {
 		panic(err)
 	}
-	os.Exit(m.Run())
+	// Nor may they read the settings of whoever runs them.
+	dir, err := os.MkdirTemp("", "aoa-test")
+	if err == nil {
+		err = os.Setenv("CLAUDE_CONFIG_DIR", dir)
+	}
+	if err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+	}
+	os.Exit(code)
 }
 
 // The reference GitHub Issues front door (examples/github-issues) is a shell
