@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bharadwaj6/ageOfAgents/internal/agent"
 	"github.com/bharadwaj6/ageOfAgents/internal/config"
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
 	"github.com/stretchr/testify/require"
@@ -23,6 +24,10 @@ func TestMain(m *testing.M) {
 	if os.Getenv("AOA_TEST_CLI") == "1" {
 		main()
 		os.Exit(0)
+	}
+	// These tests start runs, also when one of aoa's own agents runs them.
+	if err := os.Unsetenv(agent.InsideEnv); err != nil {
+		panic(err)
 	}
 	os.Exit(m.Run())
 }
