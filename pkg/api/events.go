@@ -238,11 +238,14 @@ type ProposalSubmittedPayload struct {
 }
 
 // VerificationPassedPayload accompanies [VerificationPassed]. Tree is the
-// content the Gate ran against (see [VerificationFailedPayload]).
+// content the Gate ran against (see [VerificationFailedPayload]). Unchecked is
+// true when the Gate had no commands to run, so nothing about the content was
+// tested: the merge goes ahead, but no reader may call the work verified.
 type VerificationPassedPayload struct {
-	TicketID string `json:"ticket_id"`
-	Worker   string `json:"worker"`
-	Tree     string `json:"tree,omitempty"`
+	TicketID  string `json:"ticket_id"`
+	Worker    string `json:"worker"`
+	Tree      string `json:"tree,omitempty"`
+	Unchecked bool   `json:"unchecked,omitempty"`
 }
 
 // VerificationFailedPayload accompanies [VerificationFailed].
@@ -391,12 +394,14 @@ type GoalCancelledPayload struct {
 
 // DeliveredPayload accompanies [Delivered]. Commit is the Goal branch's tip
 // that was pushed, and URL the pull request the opener reported (empty when
-// no opener is configured and delivery is push only).
+// no opener is configured and delivery is push only). Local is true when the
+// branch itself is the delivery and nothing was pushed (ADR 023).
 type DeliveredPayload struct {
 	GoalID string `json:"goal_id"`
 	Branch string `json:"branch"`
 	Commit string `json:"commit"`
 	URL    string `json:"url,omitempty"`
+	Local  bool   `json:"local,omitempty"`
 }
 
 // DeliveryFailedPayload accompanies [DeliveryFailed]. Reason says what failed

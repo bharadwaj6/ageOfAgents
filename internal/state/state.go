@@ -74,7 +74,8 @@ type Goal struct {
 	Cancelled      bool      // withdrawn (GoalCancelled); none of its work may land from here on
 	CancelledSeq   int       // seq of the first GoalCancelled for it; 0 if never cancelled
 	Branch         string    // Goal branch its tickets merge onto (PR delivery mode, ADR 016); empty in local mode
-	Delivered      bool      // its branch was pushed and its pull request opened (Delivered)
+	Delivered      bool      // its branch was pushed and its pull request opened (Delivered), or is itself the delivery
+	DeliveredLocal bool      // delivery ended at the local branch: nothing was pushed (ADR 023)
 	PRURL          string    // the pull request Delivered reported; empty when delivery was push only
 	DeliveryError  string    // why the latest delivery attempt failed; cleared once delivered
 	// DeliveryFailedSeq is the seq of the DeliveryFailed behind DeliveryError, so a
@@ -120,6 +121,7 @@ type Ticket struct {
 	Amendments     []string // steering guidance dynamically added to the ticket
 	Approved       bool     // a human approved the parked proposal (ADR 008)
 	Rejected       bool     // a human rejected the parked proposal (ADR 008)
+	Unchecked      bool     // it merged with no Gate commands to run: nothing tested it
 	DecidedSeq     int      // seq of the ApprovalGranted/ApprovalDenied that decided it; 0 if undecided
 	FailedSeq      int      // seq of the event that put it in StatusFailed; 0 if it never failed
 	LastActivity   time.Time
@@ -304,7 +306,13 @@ func (s *State) Apply(e api.Event) error {
 
 	case api.VerificationPassed:
 		// No status change here; the merge step (Merged) is the transition.
-		// Recorded for the audit trail.
+		var p api.VerificationPassedPayload
+		if err := e.DecodePayload(&p); err != nil {
+			return err
+		}
+		if t := s.Tickets[p.TicketID]; t != nil {
+			t.Unchecked = p.Unchecked
+		}
 
 	case api.VerificationFailed:
 		var p api.VerificationFailedPayload
@@ -458,6 +466,7 @@ func (s *State) Apply(e api.Event) error {
 		}
 		if g := s.Goals[p.GoalID]; g != nil {
 			g.Delivered = true
+			g.DeliveredLocal = p.Local
 			g.PRURL = p.URL
 			g.DeliveryError = ""
 			g.DeliveryFailedSeq = 0
@@ -931,7 +940,7 @@ func (s *State) GoalConditions(goalID string) []api.Condition {
 	}
 	outcome := s.GoalOutcome(goalID)
 	verified := s.GoalComplete(goalID)
-	var hasTickets, awaiting, inFlight bool
+	var hasTickets, awaiting, inFlight, unchecked bool
 	var failed, rejected *Ticket // the first of each, in creation order
 	for _, id := range s.TicketOrder {
 		t := s.Tickets[id]
@@ -944,6 +953,8 @@ func (s *State) GoalConditions(goalID string) []api.Condition {
 			awaiting = true
 		case !t.Status.IsTerminal():
 			inFlight = true
+		case t.Status == StatusMerged:
+			unchecked = unchecked || t.Unchecked
 		case t.Status == StatusFailed:
 			if failed == nil {
 				failed = t
@@ -972,6 +983,8 @@ func (s *State) GoalConditions(goalID string) []api.Condition {
 
 	var ver api.Condition
 	switch {
+	case verified && unchecked:
+		ver = cond(api.ConditionVerified, api.ConditionUnknown, "NoChecks", "it all merged, but there was no Gate to test it")
 	case verified:
 		ver = cond(api.ConditionVerified, api.ConditionTrue, "AllMerged", "")
 	case g.Cancelled:
@@ -1000,6 +1013,8 @@ func (s *State) GoalConditions(goalID string) []api.Condition {
 	switch {
 	case g.Delivered && g.PRURL != "":
 		del = cond(api.ConditionDelivered, api.ConditionTrue, "PullRequestOpened", g.PRURL)
+	case g.DeliveredLocal:
+		del = cond(api.ConditionDelivered, api.ConditionTrue, "BranchReady", "on local branch "+g.Branch)
 	case g.Delivered:
 		del = cond(api.ConditionDelivered, api.ConditionTrue, "BranchPushed", "pushed "+g.Branch)
 	case g.Cancelled:

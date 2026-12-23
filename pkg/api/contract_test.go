@@ -59,10 +59,10 @@ func TestContractWireShape(t *testing.T) {
 					DeliveryError: "push aoa/g-1a2b3c4d: rejected (fetch first)",
 					Graph:         GraphView{MaxDepth: 1, MaxFanOut: 2},
 					Tickets: []TicketView{
-						{ID: "g-1a2b3c4d-impl/a", Title: "write the lexer", Status: "merged", Attempts: 1, Tokens: 1000, Depth: 1, Commit: "c0ffee1"},
+						{ID: "g-1a2b3c4d-impl/a", Title: "write the lexer", Status: "merged", Attempts: 1, Tokens: 1000, Depth: 1, Commit: "c0ffee1", Unchecked: true, CostUSD: 0.0125},
 						{
 							ID: "g-1a2b3c4d-impl/b", Title: "write the grammar", Status: "failed", Attempts: 2, Tokens: 2000, Depth: 1,
-							FailReason: "rejected by a human", Worktree: "/ws/.aoa/handoff/g-1a2b3c4d-impl-b", Rejected: true,
+							FailReason: "rejected by a human", FailOutput: "--- FAIL: TestGrammar", Worktree: "/ws/.aoa/handoff/g-1a2b3c4d-impl-b", Rejected: true,
 						},
 					},
 					Conditions: []Condition{
@@ -88,6 +88,19 @@ func TestContractWireShape(t *testing.T) {
 				},
 			},
 			golden: "status_view.json",
+		},
+		{
+			name: "DoResult",
+			value: DoResult{
+				Schema: ContractVersion, RunID: "g-1a2b3c4d", Path: "/repo/.aoa/runs/g-1a2b3c4d",
+				Base: "c0ffee0", Check: "go test ./...", Interrupted: true,
+				Goal: GoalView{
+					ID: "g-1a2b3c4d", Text: "add a greeting", Source: "do",
+					SubmittedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+					Outcome:     OutcomeRunning, Branch: "aoa/g-1a2b3c4d",
+				},
+			},
+			golden: "do_result.json",
 		},
 	}
 	for _, tc := range cases {

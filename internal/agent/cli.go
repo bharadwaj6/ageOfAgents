@@ -192,6 +192,15 @@ type cliPreset struct {
 	reportsUsage bool
 	// preflight runs once before the first dispatch, after the $PATH check.
 	preflight func()
+	// login is the argv, after bin, of a command that exits 0 only when the
+	// harness is signed in and makes no model call. Empty when it has none.
+	login []string
+	// signIn is the command a person runs to sign in, for messages.
+	signIn string
+	// auto ranks the harnesses `aoa do` picks on its own, lowest first; 0 means
+	// it is used only when asked for by name. A row earns a rank by having been
+	// run end to end by this project.
+	auto int
 }
 
 // cliPresets is the list of harnesses aoa drives out of the box. Adding one is
@@ -202,9 +211,9 @@ type cliPreset struct {
 // been run end to end by this project; `[backends.<name>]` in aoa.toml shadows
 // a preset, so a wrong flag can be corrected without waiting for a release.
 var cliPresets = map[string]cliPreset{
-	"claudecode": {bin: "claude", args: defaultClaudeArgs, reportsUsage: true},
+	"claudecode": {bin: "claude", args: defaultClaudeArgs, reportsUsage: true, login: []string{"auth", "status"}, signIn: "claude auth login", auto: 1},
 	"grok":       {bin: "grok", args: defaultGrokArgs, reportsUsage: true, preflight: EnsureGrokLeader},
-	"codex":      {bin: "codex", args: defaultCodexArgs, reportsUsage: true},
+	"codex":      {bin: "codex", args: defaultCodexArgs, reportsUsage: true, login: []string{"login", "status"}, signIn: "codex login", auto: 2},
 	"cursor":     {bin: "cursor-agent", args: defaultCursorArgs},
 	"gemini":     {bin: "gemini", args: defaultGeminiArgs},
 }
@@ -229,6 +238,27 @@ func CLIPresetBin(name string) (string, bool) {
 // only be called after the $PATH check: grok's spawns a detached daemon.
 func CLIPresetPreflight(name string) func() {
 	return cliPresets[name].preflight
+}
+
+// CLIPresetLogin returns the arguments of the preset's own "am I signed in?"
+// command, or nil when it has none that costs nothing to ask.
+func CLIPresetLogin(name string) []string { return cliPresets[name].login }
+
+// CLIPresetSignIn returns the command a person runs to sign in to the preset's
+// harness, or "" when aoa does not know it.
+func CLIPresetSignIn(name string) string { return cliPresets[name].signIn }
+
+// CLIAutoDetected lists the presets `aoa do` may pick without being told, in
+// order of preference.
+func CLIAutoDetected() []string {
+	var out []string
+	for name, p := range cliPresets {
+		if p.auto > 0 {
+			out = append(out, name)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return cliPresets[out[i]].auto < cliPresets[out[j]].auto })
+	return out
 }
 
 // CLINames lists the built-in CLI backends, sorted, for help and error text.
