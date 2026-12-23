@@ -341,6 +341,24 @@ func commitDir(ctx context.Context, dir, msg string) (sha string, changed bool, 
 	return strings.TrimSpace(out), true, nil
 }
 
+// ConflictError is Merge's error when the two sides changed the same lines.
+type ConflictError struct {
+	Files []string // the files in conflict
+	Err   error    // git's own report
+}
+
+// Error implements error.
+func (e *ConflictError) Error() string { return e.Err.Error() }
+
+// Unwrap implements errors.Unwrap.
+func (e *ConflictError) Unwrap() error { return e.Err }
+
+// Contains reports whether commit is already part of what is checked out.
+func (r *Repo) Contains(ctx context.Context, commit string) (bool, error) {
+	n, err := gitStdout(ctx, r.Dir, "rev-list", "--count", "HEAD.."+commit)
+	return strings.TrimSpace(n) == "0", err
+}
+
 // Merge merges the given branch into the integration branch (no fast-forward,
 // preserving a merge record).
 //
@@ -354,6 +372,10 @@ func commitDir(ctx context.Context, dir, msg string) (sha string, changed bool, 
 func (r *Repo) Merge(ctx context.Context, branch, msg string) (sha string, err error) {
 	ctx = context.WithoutCancel(ctx) // quick, and a git killed half way leaves its lock behind
 	if _, err := git(ctx, r.Dir, "merge", "--no-ff", "--no-edit", "-m", msg, branch); err != nil {
+		files, lerr := nulList(ctx, r.Dir, "diff", "--name-only", "--diff-filter=U", "-z")
+		if lerr == nil && len(files) > 0 {
+			return "", &ConflictError{Files: files, Err: err}
+		}
 		return "", err
 	}
 	out, err := git(ctx, r.Dir, "rev-parse", "HEAD")

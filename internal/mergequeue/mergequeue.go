@@ -9,6 +9,7 @@ package mergequeue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/bharadwaj6/ageOfAgents/internal/verify"
@@ -39,10 +40,11 @@ type Outcome struct {
 	TicketID    string
 	Worker      string
 	Merged      bool
-	Verified    bool   // the candidate passed the Gate (always set when verification ran)
-	MergeCommit string // set when Merged, or the candidate commit for a passing DryRun
-	Reason      string // set when !Merged
-	Output      string // verifier output (when verification ran)
+	Verified    bool     // the candidate passed the Gate (always set when verification ran)
+	MergeCommit string   // set when Merged, or the candidate commit for a passing DryRun
+	Reason      string   // set when !Merged
+	Output      string   // verifier output (when verification ran)
+	Conflicts   []string // the files in conflict, when that is why it did not merge
 	// Tree is the git tree hash of the exact content the Gate ran against — the
 	// post-merge state. It is content-addressed, so the same patch over the same
 	// base yields the same Tree on a retry even though the commit differs. A
@@ -109,6 +111,7 @@ func (q *Queue) Process(ctx context.Context, p Proposal) (Outcome, error) {
 			return out, fmt.Errorf("rollback after failed merge (%v): %w", err, rbErr)
 		}
 		out.Reason = fmt.Sprintf("merge failed: %v", err)
+		out.Conflicts = conflicts(err)
 		return out, nil
 	}
 
@@ -162,6 +165,7 @@ func (q *Queue) DryRun(ctx context.Context, p Proposal) (Outcome, error) {
 			return out, fmt.Errorf("rollback after failed merge (%v): %w", err, rbErr)
 		}
 		out.Reason = fmt.Sprintf("merge failed: %v", err)
+		out.Conflicts = conflicts(err)
 		return out, nil
 	}
 
@@ -284,6 +288,15 @@ func (q *Queue) ProcessBatch(ctx context.Context, props []Proposal) ([]Outcome, 
 		outcomes[i] = out
 	}
 	return outcomes, nil
+}
+
+// conflicts lists the files a failed merge conflicted in.
+func conflicts(err error) []string {
+	var c *worktree.ConflictError
+	if errors.As(err, &c) {
+		return c.Files
+	}
+	return nil
 }
 
 // overlaps reports whether any of files is already in used.

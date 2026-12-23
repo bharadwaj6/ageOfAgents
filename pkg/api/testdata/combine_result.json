@@ -1,0 +1,1 @@
+{"schema":1,"base":"c0ffee0","check":"go test ./...","branch":"aoa/combined-1a2b3c4d","branches":[{"name":"feat/a","commit":"a1","status":"combined","uncommitted":true},{"name":"feat/b","commit":"b1","status":"conflict","with":["feat/a"],"files":["main.go"]},{"name":"feat/c","commit":"c1","status":"breaks","with":["feat/a"],"output":"FAIL"}]}

@@ -104,7 +104,13 @@ func TestDoWaitsWhenEveryAgentIsAtItsLimit(t *testing.T) {
 // startDo starts `aoa do` as a process of its own and collects what it prints.
 func startDo(t *testing.T, dir string, args ...string) (*exec.Cmd, *syncBuffer) {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], append([]string{"do", "--repo", dir}, args...)...)
+	return startCLI(t, append([]string{"do", "--repo", dir}, args...)...)
+}
+
+// startCLI starts aoa as a process of its own and collects what it prints.
+func startCLI(t *testing.T, args ...string) (*exec.Cmd, *syncBuffer) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), "AOA_TEST_CLI=1")
 	out := &syncBuffer{}
 	cmd.Stdout, cmd.Stderr = out, out
