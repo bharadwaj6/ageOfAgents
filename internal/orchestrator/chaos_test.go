@@ -53,8 +53,8 @@ func TestChaosFaultInjection(t *testing.T) {
 		seeds = 8
 	}
 	for s := int64(0); s < seeds; s++ {
-		s := s
 		t.Run(fmt.Sprintf("seed-%d", s), func(t *testing.T) {
+			t.Parallel() // each seed has its own repository and log
 			base := &agent.Mock{Decompose: diamondPlan()}
 			faulty := agent.NewFaulty(base, s, allModes...)
 			o, h := setup(t, faulty, gate, Options{
