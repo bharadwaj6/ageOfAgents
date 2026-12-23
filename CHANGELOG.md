@@ -15,6 +15,13 @@ All notable changes to this project are documented here. The format follows
   before any agent starts, and says **unchecked** wherever there were none. An interrupted run carries on
   with `aoa do --resume`. `aoa status` shows the latest run in a repository, and commands that take a goal
   id find its run. ([ADR 023](docs/design/adr/023-do-needs-no-workspace.md))
+- **A usage limit, an outage or a crash no longer costs a task anything.** When Claude Code reaches its limit
+  half way, Codex carries on in the same directory with what was done, and the other way round. With every
+  agent at its limit, `aoa` waits for the first to come back. After a crash or Ctrl-C the next run stops any
+  agent that was left running and carries on from the unfinished work. None of these uses up an attempt;
+  they are recorded as `WorkInterrupted`. `status --json` reports the `agent` of every task and, in
+  `agents_held`, who cannot be used and until when.
+  ([ADR 024](docs/design/adr/024-an-interruption-is-not-a-failure.md))
 - **`[delivery] mode = "branch"`** lands each Goal on a local branch of its own without fetching or pushing.
 - **`status --json` reports `unchecked` and `cost_usd` for every task**, and a Goal that merged with no Gate
   configured is `Verified: Unknown` (`NoChecks`) instead of `True`.
@@ -69,6 +76,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **`aoa run` waits for a usage limit to end** when every agent is at one and the first is back within six
+  hours. It used to fail the tasks. It says on stderr what it is waiting for.
+- **`fallback_backends` is decided for each attempt, and recorded.** The next agent takes over at a limit, an
+  outage or a breakdown, as before, and now also after the Gate has rejected a task's change twice. `aoa eval`
+  names the chain as `a -> b` instead of `fallback(a -> b)`.
+- **Closing the terminal stops `aoa` like Ctrl-C does**, agents included, unless it was started with `nohup`.
 - **Gate detection reads the project instead of guessing from a file name.** `aoa init --adopt` used to set
   `npm test` for any `package.json` and `make test` for any `Makefile`, so a project without that script or
   target got a Gate nothing could pass. It now needs a real one, uses the package manager the lock file
@@ -90,6 +103,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Ctrl-C while a change was being tested** used up one of the task's attempts and, in local delivery mode,
+  could leave the untested merge on the checked-out branch. The change now waits for the next run.
+- **Stopping `aoa` stops what the Gate's commands started**, not only the commands themselves.
+- **An agent that commits its own work** is no longer reported as having made no changes.
+- **An agent that reports an error and exits 0** is no longer taken to have succeeded.
+- **A worktree left by an earlier process** is removed, or handed over, when its task ends.
 - **A Goal over its budget no longer starts another attempt.** The per-Goal spend governor read the log
   early in a pass and the Scheduler read it again before dispatching, so a charge that landed in between
   was missed and the Goal's next task ran, and could merge, past `max_tokens_per_goal` or
