@@ -15,7 +15,7 @@ credentials. What confinement exists is a property of the **harness**, not of `a
 |---|---|---|
 | `mock` | in-process fixture | runs no command a model chose; never networks |
 | `codex` | `codex exec --json --sandbox workspace-write` | **the harness's own OS sandbox** — codex sandboxes model-generated shell commands; `workspace-write` permits writes to the workspace. codex's policy, not `aoa`'s, and `aoa` does not verify it |
-| `claudecode` | `claude --permission-mode acceptEdits …` | file edits auto-approved; no OS-level confinement |
+| `claudecode` | `claude --setting-sources project --permission-mode acceptEdits …` | file edits auto-approved, other commands as far as the project's settings allow; no OS-level confinement |
 | `grok` | `grok --permission-mode bypassPermissions …` | nothing |
 | `cursor` | `cursor-agent -p --force --trust …` | nothing; `--force` allows anything not explicitly denied |
 | `gemini` | `gemini --approval-mode yolo …` | nothing |
@@ -27,10 +27,11 @@ with "agent produced no changes".
 
 **The worktree is not a boundary.** `openai` and `anthropic` run `exec.CommandContext(ctx, "bash", "-c", …)`
 with `cmd.Dir` set to the task's worktree. That is where the command *starts*; nothing holds it there. The
-model can `cd /`, read `~/.ssh`, reach the network, or `git push`.
+model can `cd /`, read `~/.ssh`, or reach the network. `aoa` makes `git push` fail for its agents, which stops one
+that thinks it should push and not one that is set on it.
 
-**The agent inherits your environment.** No backend sets `cmd.Env`, so every key and token exported in the
-shell you launched `aoa` from is visible to the agent process.
+**The agent inherits your environment.** Every key and token exported in the shell you launched `aoa` from is visible
+to the agent process.
 
 **`sandbox = "docker"` isolates the Gate, not the agent.** It containerises your `verify` commands. It does
 nothing about the agent that produced the diff. Even for the Gate it is a boundary against host accidents
@@ -84,8 +85,9 @@ machine, tunnel the port over SSH. See [ADR 021](docs/design/adr/021-a-local-web
 ### Cost is a security property here
 
 A runaway loop spends real money. `max_tokens_per_goal` and `max_usd_per_goal` are per-goal circuit
-breakers, and `agent_timeout` bounds a single wedged attempt. They only work on backends that report
-usage — currently `grok`, `claudecode`, `openai` and `anthropic`. Set them before an unattended run.
+breakers, on by default at $25 or 50 million tokens, and `agent_timeout` bounds a single wedged attempt. They
+only work on backends that report usage: `claudecode`, `codex`, `grok`, `openai` and `anthropic`. Set them to
+what the work is worth before an unattended run.
 
 ## What is verified, and what isn't
 

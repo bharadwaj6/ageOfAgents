@@ -41,14 +41,17 @@ you look at the branch and merge it.
 | `--no-check` | `false` | land tasks without testing them |
 | `--agent LIST` | those you are signed in to | agent to use, or several in order of preference, such as `claude,codex`; any configured backend name works |
 | `--parallel N` | `4` | how many agents work at once |
-| `--max-usd N` | `0` | stop starting work once this run has cost this many dollars; `0` is no limit |
-| `--max-tokens N` | `0` | the same in tokens, for agents that report no cost |
+| `--max-usd N` | `5` for each open task | stop starting work once this run has cost this many dollars; `0` is no limit |
+| `--max-tokens N` | 2 million for each dollar | the same in tokens, for agents that report no cost, such as Codex |
 | `--resume` | `false` | carry on with an interrupted run: the latest unfinished one, or the id given |
 | `--repo DIR` | `.` | the repository, or any directory inside it |
 | `--json` | `false` | print only the result, as one JSON line (`DoResult` in `pkg/api/contract.go`) |
 
 **The agent.** Claude Code if you are signed in to it, then Codex. With both, the second takes over when the
 first cannot go on, and gets a task that the first has failed twice.
+
+**What agents may not do.** They follow the project's instructions and not your personal ones, and `git push`
+leads nowhere for them. They still run as you: see [Security](security.md).
 
 **The check.** The first of these that the root of the repository has:
 
