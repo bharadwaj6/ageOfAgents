@@ -107,7 +107,7 @@ func combine(ctx context.Context, top string, names []string, o doOptions, out i
 		return res, err
 	}
 	if err := repo.AddDetached(ctx, tree, base); err != nil {
-		return res, fmt.Errorf("create a copy to combine in: %w", err)
+		return res, fmt.Errorf("create a copy to combine in: %w", explainSandbox(err))
 	}
 	defer func() {
 		// Also when a signal ended it: nothing here is worth keeping.

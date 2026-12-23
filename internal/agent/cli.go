@@ -139,12 +139,18 @@ type CLI struct {
 	run func(ctx context.Context, dir, name string, args ...string) (stdout, stderr string, err error)
 }
 
+// InsideEnv is set for every agent CLI aoa starts, and with it for what that
+// starts. It is how `aoa do` knows it was called by one of aoa's own agents,
+// which would hand its task on to more agents, and those to more again.
+const InsideEnv = "AOA_INSIDE"
+
 // runCLI is the real runner. It keeps stdout and stderr apart, so the envelope
 // on stdout is parsed without whatever the harness warned about on stderr, and
 // calls started, when there is one, with the process it launched.
 func runCLI(ctx context.Context, started func(pid int), dir, name string, args ...string) (string, string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), InsideEnv+"=1")
 	proc.Group(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

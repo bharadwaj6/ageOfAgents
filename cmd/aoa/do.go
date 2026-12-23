@@ -80,6 +80,10 @@ func cmdDo(args []string) error {
 		return &exitError{code: 2, err: err}
 	}
 
+	if os.Getenv(agent.InsideEnv) != "" {
+		return &exitError{code: 2, err: errors.New("this is already an agent that aoa started for one task: do the task yourself, here")}
+	}
+
 	ctx, stop := untilStopped()
 	defer stop()
 
@@ -277,6 +281,18 @@ func ownConfig(top string) (cfg config.Config, own bool, err error) {
 	return cfg, true, nil
 }
 
+// explainSandbox says what is behind git not being allowed to write to .git: an
+// agent's shell, which may change the project's files and not its history.
+func explainSandbox(err error) error {
+	for _, sign := range []string{"Operation not permitted", "Read-only file system"} {
+		if err != nil && strings.Contains(err.Error(), sign) {
+			return fmt.Errorf("aoa is running in a sandbox that keeps it from writing to .git, and probably its agents from the network.\n"+
+				"Run this command outside the sandbox: from an agent, ask the user to allow that. Nothing was started.\n\n%w", err)
+		}
+	}
+	return err
+}
+
 // makeAoaDir makes sure top has the directory aoa keeps its own things in. It
 // ignores itself, so git shows nothing new in the checkout and no file of the
 // user's is edited to make it so.
@@ -376,7 +392,7 @@ func ensureTree(ctx context.Context, repo *worktree.Repo, ws workspace, ref stri
 		return nil
 	}
 	if err := repo.AddDetached(ctx, tree, ref); err != nil {
-		return fmt.Errorf("create the run's worktree: %w", err)
+		return fmt.Errorf("create the run's worktree: %w", explainSandbox(err))
 	}
 	return nil
 }
