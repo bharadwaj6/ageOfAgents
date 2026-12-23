@@ -387,7 +387,7 @@ func (s *State) Apply(e api.Event) error {
 			}
 			t.LastActivity = e.Timestamp
 			if p.Reason != "" {
-				t.LastFailReason = p.Reason
+				t.LastFailReason, t.LastFailOutput = p.Reason, p.Output
 			}
 			t.Worktree = p.Worktree // preserved checkout for a warm handoff ("" if none)
 		}

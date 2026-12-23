@@ -147,6 +147,17 @@ func TestDoTestsEachTaskWithTheOnesThatLandedBefore(t *testing.T) {
 	require.NotContains(t, files, failed[0]+".txt", "the change that broke the build is not on the branch")
 }
 
+// The reason shown is the last attempt's, not an earlier one's.
+func TestDoShowsWhyTheLastAttemptFailed(t *testing.T) {
+	dir := doRepo(t, nil)
+	n := filepath.Join(t.TempDir(), "n")
+	scriptAgent(t, dir, `echo x >> "`+n+`"; wc -l < "`+n+`" | tr -d ' ' > attempt.txt`)
+	res, err := doJSON(t, "--repo", dir, "--check", "[ ! -f attempt.txt ] || { echo attempt $(cat attempt.txt) is wrong; exit 1; }", "one")
+	require.Error(t, err)
+	require.Equal(t, 2, res.Goal.Tickets[0].Attempts)
+	require.Equal(t, "attempt 2 is wrong", res.Goal.Tickets[0].FailOutput)
+}
+
 // A check that already fails would reject every task after paying for it, so
 // nothing starts, and nothing is left behind.
 func TestDoStartsNoAgentWhenTheCheckAlreadyFails(t *testing.T) {
