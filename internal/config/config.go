@@ -37,11 +37,13 @@ type BackendConfig struct {
 // checked-out branch and pushes nothing. Mode "pr" merges each Goal's work onto
 // its own branch, aoa/<goal-id>, cut from Remote's Base; once every task of
 // the Goal is complete it pushes that branch to Remote (never with force) and
-// runs OpenPR to open a pull request against Base.
+// runs OpenPR to open a pull request against Base. Mode "branch" stops one step
+// earlier: the same per-Goal branch, cut from Base in the local repository, and
+// nothing is fetched, pushed or opened (ADR 023).
 type DeliveryConfig struct {
 	Mode   string `toml:"mode"`
 	Remote string `toml:"remote,omitempty"` // default "origin" in pr mode
-	Base   string `toml:"base,omitempty"`   // default "main" in pr mode
+	Base   string `toml:"base,omitempty"`   // default "main"; a branch of Remote in pr mode, any local ref or commit in branch mode
 	// OpenPR is the opener argv, run in the repository without a shell. The
 	// placeholders {branch} {base} {title} {body} are replaced inside each
 	// element, so each stays one argument. The last stdout line starting with
@@ -207,8 +209,8 @@ func Load(path string) (Config, error) {
 		return Config{}, fmt.Errorf("load %s: %w", path, err)
 	}
 	c = c.withDefaults()
-	if m := c.Delivery.Mode; m != "local" && m != "pr" {
-		return Config{}, fmt.Errorf("load %s: [delivery] mode %q: want \"local\" or \"pr\"", path, m)
+	if m := c.Delivery.Mode; m != "local" && m != "pr" && m != "branch" {
+		return Config{}, fmt.Errorf("load %s: [delivery] mode %q: want \"local\", \"branch\" or \"pr\"", path, m)
 	}
 	return c, nil
 }
@@ -265,12 +267,12 @@ func (c Config) withDefaults() Config {
 	if c.Delivery.Mode == "" {
 		c.Delivery.Mode = d.Delivery.Mode
 	}
+	if c.Delivery.Mode != "local" && c.Delivery.Base == "" {
+		c.Delivery.Base = "main"
+	}
 	if c.Delivery.Mode == "pr" {
 		if c.Delivery.Remote == "" {
 			c.Delivery.Remote = "origin"
-		}
-		if c.Delivery.Base == "" {
-			c.Delivery.Base = "main"
 		}
 		if c.Delivery.OpenPR == nil {
 			c.Delivery.OpenPR = slices.Clone(DefaultOpenPR)

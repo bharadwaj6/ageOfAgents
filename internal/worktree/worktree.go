@@ -110,6 +110,29 @@ func (r *Repo) Head(ctx context.Context) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
+// TopLevel returns the root of the working tree the repository's directory is
+// in, which may be the directory itself or any parent of it.
+func (r *Repo) TopLevel(ctx context.Context) (string, error) {
+	out, err := gitStdout(ctx, r.Dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", err
+	}
+	return filepath.FromSlash(strings.TrimSpace(out)), nil
+}
+
+// Subject returns the first line of ref's commit message.
+func (r *Repo) Subject(ctx context.Context, ref string) (string, error) {
+	out, err := gitStdout(ctx, r.Dir, "log", "-1", "--format=%s", ref)
+	return strings.TrimSpace(out), err
+}
+
+// Dirty reports whether tracked files have uncommitted changes, or untracked
+// files exist that git does not ignore.
+func (r *Repo) Dirty(ctx context.Context) (bool, error) {
+	out, err := gitStdout(ctx, r.Dir, "status", "--porcelain")
+	return strings.TrimSpace(out) != "", err
+}
+
 // GitDir returns the absolute path of the repository's git directory — usually
 // <dir>/.git, and the linked worktree's own directory for a checkout added with
 // `git worktree add`. It identifies the working tree a Scheduler writes: two
@@ -165,6 +188,33 @@ func (r *Repo) AddWorktreeFrom(ctx context.Context, dest, branch, base string) (
 		return nil, err
 	}
 	return &Worktree{Path: dest, Branch: branch}, nil
+}
+
+// AddDetached creates a worktree at dest with ref's commit checked out and no
+// branch. A dest whose directory was deleted behind git's back is created again.
+func (r *Repo) AddDetached(ctx context.Context, dest, ref string) error {
+	dest, err := filepath.Abs(dest)
+	if err != nil {
+		return fmt.Errorf("resolve worktree path: %w", err)
+	}
+	_, err = git(ctx, r.Dir, "worktree", "add", "--force", "--detach", dest, ref)
+	return err
+}
+
+// RemoveDetached removes a worktree AddDetached created, whatever is in it.
+func (r *Repo) RemoveDetached(ctx context.Context, dest string) error {
+	_, err := git(ctx, r.Dir, "worktree", "remove", "--force", dest)
+	return err
+}
+
+// DeleteBranch deletes a local branch, merged or not. A branch that does not
+// exist is not an error.
+func (r *Repo) DeleteBranch(ctx context.Context, name string) error {
+	if _, err := git(ctx, r.Dir, "rev-parse", "--verify", "--quiet", "refs/heads/"+name); err != nil {
+		return nil
+	}
+	_, err := git(ctx, r.Dir, "branch", "-D", name)
+	return err
 }
 
 // Commit stages all changes in the worktree and commits them. It reports
@@ -318,6 +368,17 @@ func (r *Repo) Detach(ctx context.Context, ref string) (tip string, err error) {
 		return "", err
 	}
 	return r.Head(ctx)
+}
+
+// Scrub discards every uncommitted change and every untracked file git does not
+// ignore. It is only for a worktree aoa made for itself: whatever a Gate run
+// leaves behind there would otherwise block the next merge that touches it.
+func (r *Repo) Scrub(ctx context.Context) error {
+	if _, err := git(ctx, r.Dir, "reset", "--hard"); err != nil {
+		return err
+	}
+	_, err := git(ctx, r.Dir, "clean", "-fd")
+	return err
 }
 
 // UpdateRef moves ref to newSHA only if it still points at oldSHA: a

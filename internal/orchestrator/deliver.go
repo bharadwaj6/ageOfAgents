@@ -15,13 +15,17 @@ import (
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
 )
 
-// Delivery configures pull-request delivery (ADR 016). The zero value is local
-// mode: work merges onto the adopted repository's checked-out branch and
-// nothing is pushed.
+// Delivery configures where a Goal's work lands. The zero value is local mode:
+// work merges onto the adopted repository's checked-out branch and nothing is
+// pushed. With Remote set each Goal gets its own branch and a pull request (ADR
+// 016). With BranchOnly set each Goal gets its own branch, cut from Base in the
+// local repository, and that is the delivery (ADR 023).
 type Delivery struct {
-	Remote string   // remote the base is fetched from and Goal branches pushed to; "" = local mode
-	Base   string   // branch on Remote each Goal branch is cut from and its pull request targets
-	OpenPR []string // opener argv, placeholders {branch} {base} {title} {body}; empty = push only
+	Remote     string   // remote the base is fetched from and Goal branches pushed to; "" = nothing is pushed
+	Base       string   // what each Goal branch is cut from: a branch on Remote, which its pull request targets, or a local ref with BranchOnly
+	OpenPR     []string // opener argv, placeholders {branch} {base} {title} {body}; empty = push only
+	BranchOnly bool     // the local Goal branch is the delivery: no fetch, no push, no pull request
+	OwnTree    bool     // the repository's working tree is aoa's alone, so leftovers of a Gate run may be discarded from it
 }
 
 // openerTimeout bounds one run of the opener command.
@@ -30,24 +34,31 @@ const openerTimeout = 2 * time.Minute
 // reasonMax bounds the command output a DeliveryFailed reason carries.
 const reasonMax = 1000
 
-// prMode reports whether verified work is delivered as a pull request per Goal.
-func (o *Orchestrator) prMode() bool { return o.opt.Delivery.Remote != "" }
+// goalBranches reports whether each Goal's work merges onto a branch of its own,
+// pushed or not, rather than onto the repository's checked-out branch.
+func (o *Orchestrator) goalBranches() bool {
+	return o.opt.Delivery.Remote != "" || o.opt.Delivery.BranchOnly
+}
 
-// goalBranch is the branch a Goal's work merges onto in PR mode. It is a
+// goalBranch is the branch a Goal's work merges onto when goalBranches is true. It is a
 // function of the Goal alone, so a re-run after a crash finds the same branch.
 func goalBranch(goalID string) string { return "aoa/" + worktree.SanitizeBranch(goalID) }
 
-// ensureGoalBranch cuts the Goal's branch from the freshly fetched remote base,
-// unless it already exists. It fetches once per Goal per process.
+// ensureGoalBranch cuts the Goal's branch from its base, unless it already
+// exists. A remote base is fetched first, once per Goal per process.
 func (o *Orchestrator) ensureGoalBranch(ctx context.Context, goalID string) error {
 	if o.branched[goalID] {
 		return nil
 	}
 	d := o.opt.Delivery
-	if err := o.repo.Fetch(ctx, d.Remote, d.Base); err != nil {
-		return fmt.Errorf("fetch %s/%s: %w", d.Remote, d.Base, err)
+	start := d.Base
+	if !d.BranchOnly {
+		if err := o.repo.Fetch(ctx, d.Remote, d.Base); err != nil {
+			return fmt.Errorf("fetch %s/%s: %w", d.Remote, d.Base, err)
+		}
+		start = "refs/remotes/" + d.Remote + "/" + d.Base
 	}
-	if err := o.repo.EnsureBranch(ctx, goalBranch(goalID), "refs/remotes/"+d.Remote+"/"+d.Base); err != nil {
+	if err := o.repo.EnsureBranch(ctx, goalBranch(goalID), start); err != nil {
 		return fmt.Errorf("cut %s: %w", goalBranch(goalID), err)
 	}
 	o.branched[goalID] = true
@@ -75,7 +86,8 @@ func (o *Orchestrator) deliverReady(ctx context.Context) error {
 }
 
 // deliver pushes a complete Goal's branch and opens its pull request, then
-// records Delivered — or DeliveryFailed, with why. Only an Event Log failure is
+// records Delivered — or DeliveryFailed, with why. With BranchOnly the branch is
+// already where it belongs and there is only the event to record. Only an Event Log failure is
 // returned as an error.
 func (o *Orchestrator) deliver(ctx context.Context, goalID string) error {
 	// A cancel may have landed while this pass merged; never deliver past it.
@@ -94,6 +106,9 @@ func (o *Orchestrator) deliver(ctx context.Context, goalID string) error {
 	tip, err := o.repo.RevParse(ctx, "refs/heads/"+branch)
 	if err != nil {
 		return failed("read " + branch + ": " + tail(err.Error()))
+	}
+	if o.opt.Delivery.BranchOnly {
+		return o.emit(api.Delivered, api.DeliveredPayload{GoalID: goalID, Branch: branch, Commit: tip, Local: true})
 	}
 	if err := o.repo.Push(ctx, o.opt.Delivery.Remote, branch); err != nil {
 		return failed("push " + branch + ": " + tail(err.Error()))

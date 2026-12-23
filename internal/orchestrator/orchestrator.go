@@ -354,7 +354,7 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 		// PR mode: the task's worktree is cut from its Goal branch, which must
 		// exist first. Failing here stops the pass before TicketClaimed, so no
 		// attempt is burned.
-		if o.prMode() {
+		if o.goalBranches() {
 			if err := o.ensureGoalBranch(ctx, t.GoalID); err != nil {
 				return fmt.Errorf("goal %s: %w", t.GoalID, err)
 			}
@@ -407,7 +407,7 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 			proposed = s.Proposed()
 		}
 	}
-	if len(proposed) > 1 && !o.opt.RequireApproval && len(o.mq.Shadow.Commands) == 0 && !o.prMode() {
+	if len(proposed) > 1 && !o.opt.RequireApproval && len(o.mq.Shadow.Commands) == 0 && !o.goalBranches() {
 		if proposed, err = o.dropCancelled(ctx, proposed); err != nil {
 			return err
 		}
@@ -434,7 +434,7 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 
 	// 4b. PR mode: push each Goal whose work is now complete on its branch and
 	// open its pull request (ADR 016).
-	if o.prMode() {
+	if o.goalBranches() {
 		if err := o.deliverReady(ctx); err != nil {
 			return err
 		}
@@ -571,7 +571,7 @@ func (o *Orchestrator) takeDispatchErr() error {
 // other moment risks recording an unverified candidate merge. In PR mode it
 // does nothing: dispatchBase cuts from the Goal branch there.
 func (o *Orchestrator) markVerifiedBase(ctx context.Context) error {
-	if o.prMode() {
+	if o.goalBranches() {
 		return nil
 	}
 	sha, err := o.repo.Head(ctx)
@@ -589,7 +589,7 @@ func (o *Orchestrator) markVerifiedBase(ctx context.Context) error {
 // verified in local mode. It is read from a dispatch goroutine, which runs
 // concurrently with the merge queue, so it never resolves HEAD itself.
 func (o *Orchestrator) dispatchBase(goalID string) string {
-	if o.prMode() {
+	if o.goalBranches() {
 		return "refs/heads/" + goalBranch(goalID) // siblings' merged work included
 	}
 	o.mu.Lock()
@@ -1071,7 +1071,12 @@ func (o *Orchestrator) processProposal(ctx context.Context, t *state.Ticket) err
 		return err
 	}
 	var tip string // PR mode: the Goal branch's tip the merge builds on
-	if o.prMode() {
+	if o.goalBranches() {
+		if o.opt.Delivery.OwnTree {
+			if err := o.repo.Scrub(ctx); err != nil {
+				return fmt.Errorf("clean the merge worktree: %w", err)
+			}
+		}
 		var err error
 		if tip, err = o.repo.Detach(ctx, "refs/heads/"+goalBranch(t.GoalID)); err != nil {
 			return fmt.Errorf("check out %s: %w", goalBranch(t.GoalID), err)
@@ -1087,7 +1092,9 @@ func (o *Orchestrator) processProposal(ctx context.Context, t *state.Ticket) err
 		}
 		// Candidate passed the Gate. Record the pass and park for approval; keep
 		// the worktree alive so the real merge can reuse the branch.
-		if err := o.emit(api.VerificationPassed, api.VerificationPassedPayload{TicketID: t.ID, Worker: t.Worker, Tree: out.Tree}); err != nil {
+		if err := o.emit(api.VerificationPassed, api.VerificationPassedPayload{
+			TicketID: t.ID, Worker: t.Worker, Tree: out.Tree, Unchecked: len(o.mq.Verifier.Commands) == 0,
+		}); err != nil {
 			return err
 		}
 		return o.emit(api.ApprovalRequested, api.ApprovalRequestedPayload{TicketID: t.ID, Worker: t.Worker, Commit: out.MergeCommit})
@@ -1098,7 +1105,7 @@ func (o *Orchestrator) processProposal(ctx context.Context, t *state.Ticket) err
 		// Infrastructure failure: treat as a failed attempt.
 		return o.rejectOrFail(ctx, t, t.Worker, fmt.Sprintf("merge queue: %v", err), "", out.Tree)
 	}
-	if out.Merged && o.prMode() {
+	if out.Merged && o.goalBranches() {
 		// Before Merged is recorded, so the log never names a merge the branch
 		// lacks. A crash in between re-merges idempotently on the next run.
 		if err := o.repo.UpdateRef(ctx, "refs/heads/"+goalBranch(t.GoalID), out.MergeCommit, tip); err != nil {
@@ -1114,11 +1121,13 @@ func (o *Orchestrator) processProposal(ctx context.Context, t *state.Ticket) err
 // single (Process) and batched (ProcessBatch) merge paths.
 func (o *Orchestrator) applyMergeOutcome(ctx context.Context, t *state.Ticket, out mergequeue.Outcome) error {
 	if out.Merged {
-		if err := o.emit(api.VerificationPassed, api.VerificationPassedPayload{TicketID: t.ID, Worker: t.Worker, Tree: out.Tree}); err != nil {
+		if err := o.emit(api.VerificationPassed, api.VerificationPassedPayload{
+			TicketID: t.ID, Worker: t.Worker, Tree: out.Tree, Unchecked: len(o.mq.Verifier.Commands) == 0,
+		}); err != nil {
 			return err
 		}
 		merged := api.MergedPayload{TicketID: t.ID, Worker: t.Worker, Commit: out.MergeCommit}
-		if o.prMode() {
+		if o.goalBranches() {
 			merged.Branch = goalBranch(t.GoalID)
 		}
 		if err := o.emit(api.Merged, merged); err != nil {

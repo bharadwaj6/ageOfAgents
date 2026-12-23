@@ -191,12 +191,14 @@ type GoalView struct {
 //
 //   - Accepted: the Scheduler has created the Goal's first task. False with
 //     reason Queued until then (Cancelled if it was withdrawn first).
-//   - Verified: every one of its tasks merged past the Gate. False reasons:
+//   - Verified: every one of its tasks merged past the Gate. Unknown with reason
+//     NoChecks when they all merged but no Gate was configured. False reasons:
 //     Queued, WorkInProgress, AwaitingApproval, Cancelled, BudgetExceeded,
 //     ApprovalDenied (a human rejected a task), TaskFailed (the Message names
 //     the task and why).
 //   - Delivered: its Goal branch was pushed (reason BranchPushed) and its pull
-//     request opened (PullRequestOpened, the Message is its URL). Unknown with
+//     request opened (PullRequestOpened, the Message is its URL), or the local
+//     branch is itself the delivery (BranchReady). Unknown with
 //     reason NoGoalBranch while no work has merged onto a Goal branch, which is
 //     every Goal outside pull-request delivery mode. False reasons:
 //     DeliveryPending, DeliveryFailed (the Message is why), NotVerified (the
@@ -232,6 +234,28 @@ const (
 	ConditionUnknown = "Unknown"
 )
 
+// DoResult is what `aoa do --json` prints when the run it started, or resumed,
+// has stopped. RunID is also the id of the one Goal the run's tasks belong to,
+// and Path the run's directory, an ordinary workspace every other command accepts
+// as --path. Base is the commit the work started from, and Check the command
+// each task had to pass, empty when there was none.
+//
+// Goal is that Goal: one ticket per task named on the command line, in order,
+// and the Branch the ones that landed are on. Partial success is outcome failed
+// with the landed tasks on the branch all the same.
+//
+// Interrupted is true when tasks are still unfinished: a signal or a spending
+// limit stopped the run, and `aoa do --resume` carries on with it.
+type DoResult struct {
+	Schema      int      `json:"schema"`
+	RunID       string   `json:"run_id"`
+	Path        string   `json:"path"`
+	Base        string   `json:"base"`
+	Check       string   `json:"check,omitempty"`
+	Interrupted bool     `json:"interrupted,omitempty"`
+	Goal        GoalView `json:"goal"`
+}
+
 // GraphView is the shape of a Goal's task graph: MaxDepth is the deepest
 // decomposition level reached (0 when nothing was decomposed) and MaxFanOut the
 // most children any one task was split into.
@@ -265,6 +289,14 @@ type TicketView struct {
 	FailReason string `json:"fail_reason,omitempty"`
 	Worktree   string `json:"worktree,omitempty"`
 	Rejected   bool   `json:"rejected,omitempty"`
+	// FailOutput is the end of what the Gate printed when it last rejected the
+	// task: why a failed task failed, where FailReason only names the command.
+	FailOutput string `json:"fail_output,omitempty"`
+	// Unchecked is true when the task merged with no Gate commands configured, so
+	// nothing tested it.
+	Unchecked bool `json:"unchecked,omitempty"`
+	// CostUSD is what its attempts cost, priced as in [GoalView].
+	CostUSD float64 `json:"cost_usd"`
 }
 
 // StatusTotals sums a [StatusView] across every Goal. Tokens and CostUSD are
