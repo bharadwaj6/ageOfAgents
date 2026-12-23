@@ -44,7 +44,7 @@ func cmdWait(args []string) error {
 	if err := rejectStrayFlags(ids); err != nil {
 		return &exitError{code: 2, err: err}
 	}
-	ws, err := openWorkspace(*path)
+	ws, err := openRun(*path, ids[0])
 	if err != nil {
 		return err
 	}

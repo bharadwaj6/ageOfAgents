@@ -83,33 +83,6 @@ func TestEndToEnd(t *testing.T) {
 	}
 }
 
-func TestDetectGate(t *testing.T) {
-	cases := []struct {
-		marker, lang, want string
-	}{
-		{"go.mod", "go", "go build ./... && go test ./..."},
-		{"package.json", "node", "npm test"},
-		{"pyproject.toml", "python", "python -m pytest"},
-		{"Makefile", "make", "make test"},
-	}
-	for _, c := range cases {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, c.marker), []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		gate, lang := detectGate(dir)
-		if lang != c.lang {
-			t.Errorf("%s: lang = %q, want %q", c.marker, lang, c.lang)
-		}
-		if got := gateString(gate); got != c.want {
-			t.Errorf("%s: gate = %q, want %q", c.marker, got, c.want)
-		}
-	}
-	if gate, _ := detectGate(t.TempDir()); gate != nil {
-		t.Errorf("unrecognized project: gate = %v, want nil", gate)
-	}
-}
-
 func writeRepoFile(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {

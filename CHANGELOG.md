@@ -8,6 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **`aoa do "task" "task"`: work in any git repository, with nothing to set up.** Each task gets its own
+  agent in its own worktree. What passes your tests, together with everything that landed before it, goes
+  onto one new local branch; your checkout is never touched and nothing is pushed. It finds the agent you
+  are signed in to (Claude Code, then Codex) and the project's test command, checks that the tests pass
+  before any agent starts, and says **unchecked** wherever there were none. An interrupted run carries on
+  with `aoa do --resume`. `aoa status` shows the latest run in a repository, and commands that take a goal
+  id find its run. ([ADR 023](docs/design/adr/023-do-needs-no-workspace.md))
+- **`[delivery] mode = "branch"`** lands each Goal on a local branch of its own without fetching or pushing.
+- **`status --json` reports `unchecked` and `cost_usd` for every task**, and a Goal that merged with no Gate
+  configured is `Verified: Unknown` (`NoChecks`) instead of `True`.
 - **`aoa ui`: watch a goal execute in the browser, and act on it.** `aoa status --watch` redraws a
   summary, and `aoa events --follow` prints raw lines. Neither shows one goal's whole run in one place.
   `aoa ui` serves a live local web page with every goal's outcome and conditions. Each goal gets its own
@@ -59,6 +69,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Gate detection reads the project instead of guessing from a file name.** `aoa init --adopt` used to set
+  `npm test` for any `package.json` and `make test` for any `Makefile`, so a project without that script or
+  target got a Gate nothing could pass. It now needs a real one, uses the package manager the lock file
+  names, and knows Rust, `uv` and a project's own `.venv`.
 - **An unreadable `conventions_file` is now an error.** It used to be silently dropped, so every agent ran
   without the workspace's standing instructions and nothing said so. `aoa run` now fails before
   dispatching and names the path, and `aoa doctor` reports it. An unset `conventions_file` is still fine.

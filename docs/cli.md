@@ -18,7 +18,72 @@ aoa goal "fix the parser" --path ./ws     # rejected, with an explanation
 workspace: `bench`, `eval`, `version` and `completion`. `sessions` takes `--repo DIR` instead: it
 reads a git repository, not a workspace.
 
-## Getting started
+## Doing work in your own repository
+
+### `aoa do`
+
+Hand coding tasks to agents and get back one tested branch. Run it inside any git repository; there is
+nothing to set up first.
+
+```bash
+aoa do "add a --json flag to list" "fix the date parser for leap years"
+```
+
+Each quoted argument is one task with its own agent, in its own git worktree. A finished task is added to
+a new branch, `aoa/<run-id>`, only if your tests pass with it **and** everything added before it, so two
+changes that each work alone and break together do not both land. Agents start from your last commit.
+Your checked-out files, your branch and your uncommitted changes are not touched, and nothing is pushed:
+you look at the branch and merge it.
+
+| Flag | Default | |
+|---|---|---|
+| `--check CMD` | found from the project's files | shell command that must pass before a task lands |
+| `--no-check` | `false` | land tasks without testing them |
+| `--agent LIST` | those you are signed in to | agent to use, or several in order of preference, such as `claude,codex`; any configured backend name works |
+| `--parallel N` | `4` | how many agents work at once |
+| `--max-usd N` | `0` | stop starting work once this run has cost this many dollars; `0` is no limit |
+| `--max-tokens N` | `0` | the same in tokens, for agents that report no cost |
+| `--resume` | `false` | carry on with an interrupted run: the latest unfinished one, or the id given |
+| `--repo DIR` | `.` | the repository, or any directory inside it |
+| `--json` | `false` | print only the result, as one JSON line (`DoResult` in `pkg/api/contract.go`) |
+
+**The agent.** Claude Code if you are signed in to it, then Codex. With both, the second takes over a task
+the first one fails on.
+
+**The check.** The first of these that the root of the repository has:
+
+| Found | Check |
+|---|---|
+| `go.mod` | `go build ./... && go test ./...` |
+| `Cargo.toml` | `cargo test` |
+| `package.json` with a real `test` script | the `test` script, with npm, pnpm, yarn or bun, going by the lock file; a monorepo installs its packages first |
+| `pyproject.toml`, `setup.py` or `requirements.txt` | `pytest`, through `uv` or the project's `.venv` when there is one |
+| a `Makefile` with a `test` or `check` target | that target |
+
+It runs once on your last commit before any agent starts. If it already fails, no agent is started, because
+no change could pass it. When nothing is found the tasks still land, and every line about them says
+**unchecked**: nothing has shown that they work.
+
+**Settings.** An `aoa.toml` at the root of the repository is respected ([reference](config-reference.md)),
+except for `repo` and `[delivery]`, which `aoa do` decides.
+
+**If it is interrupted,** what landed is on the branch and the rest is recorded. `aoa do --resume` finishes
+it, without repeating what landed.
+
+**Where things are.** Everything about a run is in `.aoa/runs/<run-id>/`, which git ignores. It is an
+ordinary workspace, so every command below works on it. `aoa status` shows the latest run, and
+`aoa status <run-id>` any other; `wait`, `cancel`, `amend` and `approve` find a run by its id. The work of
+a task that failed is kept there and `aoa status` says where. To forget a run, delete its directory and run
+`git worktree prune`.
+
+Exits `0` if every task landed, `1` if any did not, `2` for a usage error, `75` if that run is already
+going in another process, and `130` if it was interrupted. The design is
+[ADR 023](design/adr/023-do-needs-no-workspace.md).
+
+## Setting up a workspace
+
+A workspace is for work that outlives one command: goals submitted over time, by a script or an issue
+tracker, and merged onto one branch or delivered as pull requests.
 
 ### `aoa quickstart`
 
@@ -43,12 +108,12 @@ Scaffold a new workspace, or adopt a repo you already have.
 | `--force` | `false` | overwrite an existing `aoa.toml` |
 
 `--adopt` writes nothing into the target repo. Gate detection: `go.mod` → `go build`/`go test`,
-`package.json` → `npm test`, Python → `pytest`, a `Makefile` → `make test`.
+and the others [`aoa do`](#aoa-do) lists.
 
 ### `aoa doctor`
 
 Check that a workspace can actually run, before a run proves it can't. Verifies git, the workspace,
-`aoa.toml`, the repo, `conventions_file` when set, the configured backend **and every fallback**, each
+`aoa.toml`, the repo, `conventions_file` when set, the configured backend **and every fallback** (including, for Claude Code and Codex, that it is signed in), each
 Gate command's binary, docker when `sandbox = "docker"`, what the agent is confined to, and that the
 Event Log replays. Every failure prints the one action that fixes it. **Exits non-zero**, so CI can gate on it.
 
@@ -222,7 +287,8 @@ know; renaming or removing one bumps it. Errors still go to stderr with a non-ze
 ### `aoa status`
 
 Goals, task states, attempts, per-ticket tokens, run cost, and a "needs human" handoff naming the
-preserved worktree for each failure.
+preserved worktree for each failure. In a repository where you use [`aoa do`](#aoa-do) it shows the latest
+run, or the one named: `aoa status g-45973ca0`.
 
 | Flag | Default | |
 |---|---|---|

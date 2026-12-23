@@ -63,7 +63,7 @@ func statusView(events []api.Event, pricing map[string]float64, day state.Budget
 	tickets := map[string][]api.TicketView{}
 	for _, id := range s.TicketOrder {
 		if t := s.Tickets[id]; t != nil {
-			tickets[t.GoalID] = append(tickets[t.GoalID], ticketView(t))
+			tickets[t.GoalID] = append(tickets[t.GoalID], ticketView(t, pricing))
 		}
 	}
 
@@ -146,10 +146,13 @@ func statusView(events []api.Event, pricing map[string]float64, day state.Budget
 	return v, s, nil
 }
 
+// failOutputLines is how much of a failed task's Gate output its view carries.
+const failOutputLines = 40
+
 // ticketView is the contract's view of one task. Commit is carried only while
 // it names something real — the candidate under review, or the merged commit —
 // and the failure details only once the task has failed.
-func ticketView(t *state.Ticket) api.TicketView {
+func ticketView(t *state.Ticket, pricing map[string]float64) api.TicketView {
 	tv := api.TicketView{
 		ID:       t.ID,
 		Title:    t.Title,
@@ -157,12 +160,17 @@ func ticketView(t *state.Ticket) api.TicketView {
 		Attempts: t.Attempts,
 		Tokens:   t.TokensSpent,
 		Depth:    t.Depth,
+		CostUSD:  t.CostUSD(pricing),
 	}
 	switch t.Status {
 	case state.StatusProposed, state.StatusAwaiting, state.StatusMerged:
 		tv.Commit = t.Commit
+		tv.Unchecked = t.Unchecked && t.Status == state.StatusMerged
 	case state.StatusFailed:
 		tv.FailReason = t.LastFailReason
+		if t.LastFailOutput != t.LastFailReason {
+			tv.FailOutput = strings.TrimSpace(lastLines(t.LastFailOutput, failOutputLines))
+		}
 		tv.Worktree = t.Worktree
 		tv.Rejected = t.Rejected
 	}

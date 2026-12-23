@@ -52,8 +52,8 @@ There are always four, in this order:
 | Type | `True` when | Reasons when it is not |
 |---|---|---|
 | `Accepted` | the Scheduler created the goal's first task | `Queued`, `Cancelled` |
-| `Verified` | every task merged past the Gate | `Queued`, `WorkInProgress`, `AwaitingApproval`, `Cancelled`, `BudgetExceeded`, `ApprovalDenied`, `TaskFailed` |
-| `Delivered` | the goal branch was pushed (`BranchPushed`) and its PR opened (`PullRequestOpened`) | `DeliveryPending`, `DeliveryFailed`, `NotVerified`, `Cancelled`; `Unknown` with `NoGoalBranch` when nothing merged onto a goal branch, which is every goal outside PR mode |
+| `Verified` | every task merged past the Gate | `Queued`, `WorkInProgress`, `AwaitingApproval`, `Cancelled`, `BudgetExceeded`, `ApprovalDenied`, `TaskFailed`; `Unknown` with `NoChecks` when everything merged but no Gate was configured |
+| `Delivered` | the goal branch was pushed (`BranchPushed`) and its PR opened (`PullRequestOpened`), or the local branch is the delivery (`BranchReady`) | `DeliveryPending`, `DeliveryFailed`, `NotVerified`, `Cancelled`; `Unknown` with `NoGoalBranch` when nothing merged onto a goal branch, which is every goal outside PR mode |
 | `Complete` | nothing more happens without new input — **the one to wait on**. Its reason is the outcome: `Merged`, `Delivered`, `Failed`, `Cancelled` | `Queued`, `WorkInProgress`, `AwaitingApproval`, `DeliveryPending`, `DeliveryFailed`, `Cancelling` |
 
 ```json

@@ -83,7 +83,7 @@ func cmdUI(args []string) error {
 	if err != nil {
 		return err
 	}
-	ws, err := openWorkspace(*path)
+	ws, err := openLatest(*path)
 	if err != nil {
 		return err
 	}

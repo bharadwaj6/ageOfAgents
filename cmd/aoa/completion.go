@@ -13,7 +13,7 @@ import (
 //
 // commands must stay in sync with the dispatch switch in main().
 var commands = []string{
-	"quickstart", "doctor", "init", "goal", "amend", "run", "status", "events",
+	"do", "quickstart", "doctor", "init", "goal", "amend", "run", "status", "events",
 	"sessions", "bench", "serve", "eval", "diagnose", "otel", "approve", "reject",
 	"cancel", "wait", "ui", "version", "completion", "help",
 }
