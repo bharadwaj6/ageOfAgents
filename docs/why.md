@@ -93,6 +93,18 @@ and the Copilot coding agent pick the work and sit *above* it, driving the JSON 
 
 Claims should come with their denominators. Here is what has been measured, and how large each sample is.
 
+**`aoa do` with real agents, 24 December 2026.**
+
+| What was tried | Result |
+|---|---|
+| Six open issues of four projects | Claude Code 6 of 6, Codex 6 of 6, all on the first attempt |
+| `aoa` killed, the agent killed, a usage limit, a broken test, no network: twice for each agent | 12 of 20 runs passed. 2 failed because of bugs in `aoa`, fixed since. 6 are not counted, because they did not go as set up |
+| Finished work that was lost, or done twice | none in the 20 runs |
+
+Not shown yet: Codex meeting these faults on the fixed version, and whether `aoa` does better than one session with its
+own subagents. That comparison has not been run. [The results in full](design/live_eval.md), with a fix that passed every
+test and was still wrong.
+
 **Coordination correctness: proven hermetically, on every `make check`.** The invariants I1–I6
 are asserted across **40 seeded fault-and-crash histories** (`internal/invariant`,
 `internal/orchestrator/chaos_test.go`). The serial merge path is also

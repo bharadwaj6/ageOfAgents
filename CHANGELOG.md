@@ -6,12 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.6.0] — 2026-12-27
+## [0.6.0] — 2026-12-24
 
 Give `aoa` a list of coding tasks in any git repository, with nothing to set up, and get back one new branch
 with what passed your tests. `aoa do` is the new way in. When an agent hits its usage limit, crashes or loses
 the network, the work carries on, with the other agent if you have both Claude Code and Codex, and the task
-loses no attempt. `aoa combine` does the same check for branches that agents have already finished.
+loses no attempt. `aoa combine` does the same check for branches that agents have already finished. What was tried on
+real agents, and what is not shown yet, is in [live evaluation](docs/design/live_eval.md).
 
 **Before you upgrade a workspace**, four defaults are stricter:
 
