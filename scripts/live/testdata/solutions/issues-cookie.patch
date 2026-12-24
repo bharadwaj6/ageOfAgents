@@ -1,0 +1,60 @@
+diff --git a/package.json b/package.json
+index 557e4f4..470d9bc 100644
+--- a/package.json
++++ b/package.json
+@@ -48,7 +48,7 @@
+   "size-limit": [
+     {
+       "path": "dist/index.js",
+-      "limit": "1.4 KB"
++      "limit": "1.6 KB"
+     }
+   ],
+   "ts-scripts": {
+diff --git a/src/index.ts b/src/index.ts
+index 005b07d..e7a4a93 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -441,8 +441,8 @@ export function parseSetCookie(str: string, options?: ParseOptions): SetCookie {
+         break;
+       case "expires":
+         if (!val) break;
+-        const date = new Date(val);
+-        if (Number.isFinite(date.valueOf())) setCookie.expires = date;
++        const date = parseDate(val);
++        if (date) setCookie.expires = date;
+         break;
+       case "priority":
+         if (!val) break;
+@@ -531,3 +531,31 @@ function defaultDecode(str: string): string {
+ function defaultEncode(str: string): string {
+   return cookieOctetInvalidRegExp.test(str) ? encodeURIComponent(str) : str;
+ }
++
++/**
++ * Read a date as RFC 6265 section 5.1.1 does.
++ */
++function parseDate(str: string): Date | undefined {
++  let time, day, month, year;
++  for (const token of str.split(/[\t\x20-\x2f\x3b-\x40\x5b-\x60\x7b-\x7e]+/)) {
++    let m;
++    if (!time && (m = /^(\d\d?):(\d\d?):(\d\d?)(?!\d)/.exec(token))) time = m;
++    else if (!day && (m = /^(\d\d?)(?!\d)/.exec(token))) day = +m[1];
++    else if (
++      month === undefined &&
++      (m = /^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i.exec(token))
++    )
++      month =
++        "janfebmaraprmayjunjulaugsepoctnovdec".indexOf(m[0].toLowerCase()) / 3;
++    else if (year === undefined && (m = /^(\d{2,4})(?!\d)/.exec(token))) {
++      year = +m[1];
++      if (year < 100) year += year < 70 ? 2000 : 1900;
++    }
++  }
++  if (!time || !day || month === undefined || !year || year < 1601) return;
++  if (+time[1] > 23 || +time[2] > 59 || +time[3] > 59) return;
++  const date = new Date(
++    Date.UTC(year, month, day, +time[1], +time[2], +time[3]),
++  );
++  return date.getUTCDate() === day ? date : undefined;
++}

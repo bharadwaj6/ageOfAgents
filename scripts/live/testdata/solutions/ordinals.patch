@@ -1,0 +1,82 @@
+diff --git a/comma.go b/comma.go
+index 1a0a4f5..00870f7 100644
+--- a/comma.go
++++ b/comma.go
+@@ -2,6 +2,7 @@ package humanize
+ 
+ import (
+ 	"bytes"
++	"fmt"
+ 	"math"
+ 	"math/big"
+ 	"strconv"
+@@ -156,7 +157,10 @@ func BigComma(bin *big.Int) string {
+ // It strips commas and returns the int64 value, or an error if the
+ // string cannot be parsed.
+ func ParseComma(s string) (int64, error) {
+-	s = strings.ReplaceAll(s, ",", "")
++	s, err := stripCommas(s)
++	if err != nil {
++		return 0, err
++	}
+ 	return strconv.ParseInt(s, 10, 64)
+ }
+ 
+@@ -164,6 +168,20 @@ func ParseComma(s string) (int64, error) {
+ // It strips commas and returns the float64 value, or an error if the
+ // string cannot be parsed.
+ func ParseCommaf(s string) (float64, error) {
+-	s = strings.ReplaceAll(s, ",", "")
++	s, err := stripCommas(s)
++	if err != nil {
++		return 0, err
++	}
+ 	return strconv.ParseFloat(s, 64)
+ }
++
++func stripCommas(s string) (string, error) {
++	whole, _, _ := strings.Cut(s, ".")
++	groups := strings.Split(strings.TrimLeft(whole, "+-"), ",")
++	for i, g := range groups {
++		if len(groups) > 1 && (i > 0 && len(g) != 3 || i == 0 && (len(g) < 1 || len(g) > 3)) {
++			return "", fmt.Errorf("misplaced comma in %q", s)
++		}
++	}
++	return strings.ReplaceAll(s, ",", ""), nil
++}
+diff --git a/ordinals.go b/ordinals.go
+index e3fe98c..4366d87 100644
+--- a/ordinals.go
++++ b/ordinals.go
+@@ -1,6 +1,9 @@
+ package humanize
+ 
+-import "strconv"
++import (
++	"fmt"
++	"strconv"
++)
+ 
+ // Ordinal gives you the input number in a rank/ordinal format.
+ //
+@@ -32,3 +35,20 @@ func Ordinal(x int) string {
+ 	}
+ 	return strconv.Itoa(x) + suffix
+ }
++
++// OrdinalComma is Ordinal with commas.
++func OrdinalComma(x int) string {
++	o := Ordinal(x)
++	return Comma(int64(x)) + o[len(o)-2:]
++}
++
++// ParseOrdinal is the reverse of Ordinal and OrdinalComma.
++func ParseOrdinal(s string) (int, error) {
++	if len(s) > 2 {
++		n, err := ParseComma(s[:len(s)-2])
++		if o := Ordinal(int(n)); err == nil && o[len(o)-2:] == s[len(s)-2:] {
++			return int(n), nil
++		}
++	}
++	return 0, fmt.Errorf("not an ordinal: %q", s)
++}

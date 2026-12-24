@@ -1,0 +1,13 @@
+diff --git a/english/words.go b/english/words.go
+index 68c4948..0dac5db 100644
+--- a/english/words.go
++++ b/english/words.go
+@@ -15,7 +15,7 @@ var specialPlurals = map[string]string{
+ 	"vertex": "vertices",
+ }
+ 
+-var sibilantEndings = []string{"s", "sh", "tch", "x"}
++var sibilantEndings = []string{"s", "sh", "tch", "nch", "x"}
+ 
+ var isVowel = map[byte]bool{
+ 	'A': true, 'E': true, 'I': true, 'O': true, 'U': true,

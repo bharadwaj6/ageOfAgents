@@ -1,0 +1,21 @@
+diff --git a/tabulate/__init__.py b/tabulate/__init__.py
+index 12a2950..832164e 100644
+--- a/tabulate/__init__.py
++++ b/tabulate/__init__.py
+@@ -933,7 +933,7 @@ def _isint(string, inttype=int):
+     False
+     """
+     return (
+-        type(string) is inttype
++        (isinstance(string, inttype) and not isinstance(string, bool))
+         or (
+             (hasattr(string, "is_integer") or hasattr(string, "__array__"))
+             and str(type(string)).startswith("<class 'numpy.int")
+@@ -2488,6 +2488,7 @@ def _expand_iterable(original, num_desired, default):
+     length `num_desired` completely populated with `default will be returned
+     """
+     if isinstance(original, Iterable) and not isinstance(original, str):
++        original = list(original)
+         return original + [default] * (num_desired - len(original))
+     else:
+         return [default] * num_desired

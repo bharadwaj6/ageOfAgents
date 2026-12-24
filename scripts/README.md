@@ -6,6 +6,7 @@ self-contained. They exist to measure it.
 | Script | What it does | Needs |
 |---|---|---|
 | `live_smoke.sh` | One real end-to-end run against a real backend — the fastest check that a backend works at all | an authenticated agent CLI |
+| `live/run.py` | The live tests of `aoa do` for a release: real issues, faults, and three related tasks against one session with its own subagents. The tasks and their hidden tests are fixed in `live/tasks.toml`; `selftest` checks those without an agent | an authenticated `claude` or `codex`, `uv`, `node` |
 | `benchmark_coordination.sh` | Wraps `aoa bench`, the hermetic coordination benchmark | nothing (offline) |
 | `benchmark_live.sh` | The same shape against a real backend | an authenticated agent CLI |
 | `eval_swebench_docker.sh` | The SWE-bench harness: builds tasks, runs `aoa eval`, scores with the **official** SWE-bench Docker harness | Docker, the SWE-bench images, `uv` |

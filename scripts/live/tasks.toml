@@ -1,0 +1,195 @@
+# The tasks of the live tests (docs/design/v0.6-plan.md), fixed before any of them was run. What an agent is told is
+# `text`, and no more. `accept` is how we find out whether it did it: a test the agent never sees, copied to `as` and
+# started with `run`. An accept test fails on the commit below and passes with our own solution.
+
+# Six real issues, open on the day this was written, in the words of someone who wants them fixed.
+
+[[set]]
+name = "issues-humanize"
+kind = "single"
+repo = "https://github.com/dustin/go-humanize"
+commit = "40bf541cde2525d6f62c860877790fbe918b67e1"
+check = "go build ./... && go test ./..."
+
+[[set.task]] # dustin/go-humanize#196
+text = "english.Plural(2, \"branch\", \"\") returns \"2 branchs\" and english.PluralWord(2, \"inch\", \"\") returns \"inchs\". They should be \"2 branches\" and \"inches\". Words like stomach should still become stomachs."
+accept = "plural_test.go"
+as = "english/zz_accept_test.go"
+run = "go test -run TestAccept ./english"
+
+[[set]]
+name = "issues-boltons"
+kind = "single"
+repo = "https://github.com/mahmoud/boltons"
+commit = "d31d821d56c8f7756af9c30a864077f2e5855321"
+check = "uv run --no-project --with pytest pytest -q"
+
+[[set.task]] # mahmoud/boltons#832
+text = "strutils.asciify drops some letters with a diaeresis instead of removing the accent: asciify(\"Ëa Éb ëc\") gives b\"a Eb c\" and should give b\"Ea Eb ec\", and asciify(\"Ï\") gives b\"\" and should give b\"I\"."
+accept = "asciify.py"
+as = "tests/test_zz_accept.py"
+run = "uv run --no-project --with pytest pytest -q tests/test_zz_accept.py"
+
+[[set.task]] # mahmoud/boltons#904
+text = "timeutils.relative_time says \"60 minutes ago\" for a difference of 59 minutes and 59 seconds, and \"24 hours ago\" for 23 hours and 59 minutes. When rounding brings a value up to where the next unit starts it should use that unit: \"1 hour ago\", \"1 day ago\". The same goes for decimal_relative_time and for every other unit."
+accept = "relative_time.py"
+as = "tests/test_zz_accept.py"
+run = "uv run --no-project --with pytest pytest -q tests/test_zz_accept.py"
+
+[[set]]
+name = "issues-tabulate"
+kind = "single"
+repo = "https://github.com/astanin/python-tabulate"
+commit = "268615a5c27dc40e5c22454c07b44d5c50410da0"
+check = "uv run --no-project --with pytest --with wcwidth --with-editable . pytest -q"
+
+[[set.task]] # astanin/python-tabulate#434
+text = "tabulate([[1, 2], [3, 4]], rowalign=(\"top\", \"bottom\")) raises a TypeError, while the same with a list works. The same happens with maxheadercolwidths. Both should accept a tuple, like the other parameters."
+accept = "rowalign.py"
+as = "test/test_zz_accept.py"
+run = "uv run --no-project --with pytest --with wcwidth --with-editable . pytest -q test/test_zz_accept.py"
+
+[[set.task]] # astanin/python-tabulate#534
+text = "Values of a type derived from int, such as a member of an IntEnum, are formatted with floatfmt as if they were floats: tabulate([[Color.RED], [3]], floatfmt=\".2f\") prints 1.00 and 3.00. They should be treated as ints and printed as 1 and 3, and follow intfmt. Booleans should stay as they are."
+accept = "intenum.py"
+as = "test/test_zz_accept.py"
+run = "uv run --no-project --with pytest --with wcwidth --with-editable . pytest -q test/test_zz_accept.py"
+
+[[set]]
+name = "issues-cookie"
+kind = "single"
+repo = "https://github.com/jshttp/cookie"
+commit = "a437ef03993af559900010f62c294647589c29db"
+prepare = "npm install --silent --no-audit --no-fund"
+check = "npm test"
+
+[[set.task]] # jshttp/cookie#295
+text = "parseSetCookie reads Expires with new Date(), so the result depends on the time zone of the machine (\"Wed, 21 Oct 2015 07:28:00\" without GMT) and things that are not dates are accepted (\"1\", \"2015\", \"Wed, 30 Feb 2015 07:28:00 GMT\"). Read it as RFC 6265 section 5.1.1 says: always UTC, and ignored unless day, month, year and time are all there and valid."
+accept = "expires.spec.ts"
+as = "src/zz-accept.spec.ts"
+run = "TZ=America/New_York npx vitest run src/zz-accept.spec.ts"
+
+# Four sets of three related tasks. The tasks of a set touch the same functions, so work done side by side has to be
+# brought together, which is the thing being compared.
+
+[[set]]
+name = "ordinals"
+kind = "related"
+repo = "https://github.com/dustin/go-humanize"
+commit = "40bf541cde2525d6f62c860877790fbe918b67e1"
+check = "go build ./... && go test ./..."
+
+[[set.task]]
+text = "ParseComma and ParseCommaf accept commas anywhere, such as \"1,2,3\" and \"12,34\". Make them return an error when there are commas and they do not separate groups of three digits: \"1,2,3\", \"12,34\", \",123\", \"1234,567\" and \"1,000,\" are errors. Numbers without any comma stay valid. Add tests."
+accept = "ordinals_1_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."
+
+[[set.task]]
+text = "Add func OrdinalComma(x int) string, which is Ordinal with commas: OrdinalComma(1234) is \"1,234th\" and OrdinalComma(-1001) is \"-1,001st\". Add tests."
+accept = "ordinals_2_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."
+
+[[set.task]]
+text = "Add func ParseOrdinal(s string) (int, error), the reverse of Ordinal: \"112th\" gives 112 and \"-3rd\" gives -3. It also accepts commas where ParseComma does, as in \"1,234th\". A suffix that does not belong to the number (\"2st\", \"11st\"), a missing suffix and anything else that is not an ordinal are errors. Add tests."
+accept = "ordinals_3_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."
+
+[[set]]
+name = "bytes"
+kind = "related"
+repo = "https://github.com/mahmoud/boltons"
+commit = "d31d821d56c8f7756af9c30a864077f2e5855321"
+check = "uv run --no-project --with pytest pytest -q"
+
+[[set.task]]
+text = "Give strutils.bytes2human a keyword argument si, False by default. With si=True it counts in steps of 1000 instead of 1024, with the same letters: bytes2human(128991, si=True) is '129K' and bytes2human(1000000, si=True) is '1M'. Add tests."
+accept = "bytes_1.py"
+as = "tests/test_zz_accept.py"
+run = "uv run --no-project --with pytest pytest -q tests/test_zz_accept.py"
+
+[[set.task]]
+text = "strutils.bytes2human(True) returns '1B'. Make it raise a TypeError for a bool. Add tests."
+accept = "bytes_2.py"
+as = "tests/test_zz_accept.py"
+run = "uv run --no-project --with pytest pytest -q tests/test_zz_accept.py"
+
+[[set.task]]
+text = "Add strutils.human2bytes(text), the reverse of bytes2human: '126K' gives 129024, '1.5M' gives 1572864 and '10' and '10B' give 10. It returns an int, takes lower case and surrounding spaces, and raises a ValueError for anything else. Add tests."
+accept = "bytes_3.py"
+as = "tests/test_zz_accept.py"
+run = "uv run --no-project --with pytest pytest -q tests/test_zz_accept.py"
+
+[[set]]
+name = "options"
+kind = "related"
+repo = "https://github.com/lukeed/mri"
+commit = "62b9ce4f25e1f7b476c99858c20882d86c010085"
+prepare = "npm install --silent --no-audit --no-fund"
+check = "npm test"
+
+[[set.task]]
+text = "Add the option '--', like minimist's. With { '--': true }, what comes after -- goes into an array under the key '--' of the result, and not into _. That array is there even when it is empty. Add it to the types and the readme, and add tests."
+accept = "options_1.js"
+as = "test/zz_accept.js"
+run = "npm run build --silent && npx tape test/zz_accept.js"
+
+[[set.task]]
+text = "Add the option stopEarly, like minimist's. With { stopEarly: true }, everything from the first argument that is not an option goes into _ as it is: mri(['-a', '1', 'run', '--b', '2'], { stopEarly: true }) gives { _: ['run', '--b', '2'], a: 1 }. Add it to the types and the readme, and add tests."
+accept = "options_2.js"
+as = "test/zz_accept.js"
+run = "npm run build --silent && npx tape test/zz_accept.js"
+
+[[set.task]]
+text = "Add the option number, a key or a list of keys, like string and boolean. The values of these keys and of their aliases are always numbers: with { number: 'n' }, --n abc gives NaN, --n without a value gives NaN, and --n 1 --n 2 gives [1, 2]. Add it to the types and the readme, and add tests."
+accept = "options_3.js"
+as = "test/zz_accept.js"
+run = "npm run build --silent && npx tape test/zz_accept.js"
+
+[[set]]
+name = "usage"
+kind = "related"
+repo = "https://github.com/spf13/pflag"
+commit = "e062cfe08ba7bf3cbd5885707f88216b91df9017"
+check = "go build ./... && go test ./..."
+
+[[set.task]]
+text = "Add func (f *FlagSet) MarkDefaultHidden(name string) error. The usage text of that flag then has no \"(default ...)\". For a flag that does not exist it returns the same error as MarkHidden. Add tests."
+accept = "usage_1_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."
+
+[[set.task]]
+text = "Add a flag that takes one of a list of values: func (f *FlagSet) Enum(name string, allowed []string, value string, usage string) *string, and EnumVar(p *string, name string, allowed []string, value string, usage string). Its Type is \"enum\". Any other value is an error that lists the allowed ones. The usage text shows them after the description: \"output format (one of: json, yaml) (default json)\". Add tests."
+accept = "usage_2_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."
+
+[[set.task]]
+text = "The usage text puts the default of a string flag in double quotes. Leave them out when it has no spaces and no quotes in it: (default json), but still (default \"two words\"). Adapt the tests that expect the old text, and add new ones."
+accept = "usage_3_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."
+
+# Two small tasks to put between the faults. What matters there is what aoa does.
+
+[[set]]
+name = "small"
+kind = "fault"
+repo = "https://github.com/dustin/go-humanize"
+commit = "40bf541cde2525d6f62c860877790fbe918b67e1"
+check = "go build ./... && go test ./..."
+
+[[set.task]]
+text = "Add func YesNo(b bool) string in a new file yesno.go. It returns \"yes\" or \"no\". Add a test in yesno_test.go."
+accept = "small_1_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."
+
+[[set.task]]
+text = "Add func OnOff(b bool) string in a new file onoff.go. It returns \"on\" or \"off\". Add a test in onoff_test.go."
+accept = "small_2_test.go"
+as = "zz_accept_test.go"
+run = "go test -run TestAccept ."

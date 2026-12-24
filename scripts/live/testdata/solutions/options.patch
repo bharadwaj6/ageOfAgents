@@ -1,0 +1,55 @@
+diff --git a/src/index.js b/src/index.js
+index 1a233e5..8ff1bfa 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -4,6 +4,7 @@ function toArr(any) {
+ 
+ function toVal(out, key, val, opts) {
+ 	var x, old=out[key], nxt=(
++		!!~opts.number.indexOf(key) ? (typeof val === 'boolean' || val === '' ? NaN : +val) :
+ 		!!~opts.string.indexOf(key) ? (val == null || val === true ? '' : String(val))
+ 		: typeof val === 'boolean' ? val
+ 		: !!~opts.boolean.indexOf(key) ? (val === 'false' ? false : val === 'true' || (out._.push((x = +val,x * 0 === 0) ? x : val),!!val))
+@@ -26,6 +27,8 @@ export default function (args, opts) {
+ 	opts.alias = opts.alias || {};
+ 	opts.string = toArr(opts.string);
+ 	opts.boolean = toArr(opts.boolean);
++	opts.number = toArr(opts.number);
++	if (opts['--']) out['--'] = [];
+ 
+ 	if (alibi) {
+ 		for (k in opts.alias) {
+@@ -46,6 +49,11 @@ export default function (args, opts) {
+ 		for (j=arr.length; j-- > 0;) opts.string.push(arr[j]);
+ 	}
+ 
++	for (i=opts.number.length; i-- > 0;) {
++		arr = opts.alias[opts.number[i]] || [];
++		for (j=arr.length; j-- > 0;) opts.number.push(arr[j]);
++	}
++
+ 	if (defaults) {
+ 		for (k in opts.default) {
+ 			name = typeof opts.default[k];
+@@ -65,7 +73,8 @@ export default function (args, opts) {
+ 		arg = args[i];
+ 
+ 		if (arg === '--') {
+-			out._ = out._.concat(args.slice(++i));
++			k = opts['--'] ? '--' : '_';
++			out[k] = out[k].concat(args.slice(++i));
+ 			break;
+ 		}
+ 
+@@ -73,7 +82,10 @@ export default function (args, opts) {
+ 			if (arg.charCodeAt(j) !== 45) break; // "-"
+ 		}
+ 
+-		if (j === 0) {
++		if (j === 0 && opts.stopEarly) {
++			out._ = out._.concat(args.slice(i));
++			break;
++		} else if (j === 0) {
+ 			out._.push(arg);
+ 		} else if (arg.substring(j, j + 3) === 'no-') {
+ 			name = arg.substring(j + 3);
