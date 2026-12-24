@@ -52,15 +52,7 @@ Everything is an event and all state is a replay of the log, so crash recovery, 
 metric come for free.
 
 Each guarantee has a mechanism behind it, and each is checked by the test suite:
-
-| Guarantee | Mechanism | Checked by |
-|---|---|---|
-| **`main` is never red** | One merge at a time; the Gate runs on the merged tree; roll back on failure | Invariant I1, TLA+ `MergeImpliesVerified` |
-| **One writer, one merge per task** | Exactly one Scheduler per workspace and repository (lock; exit `75` otherwise) | Invariant I2, TLA+ `MergedAtMostOnce` |
-| **A crash loses nothing** | All state is `state.Fold` over the Event Log; restart replays it | Invariant I3 + crash-recovery tests |
-| **No step runs twice** | Idempotency keys on goals and tasks | Invariant I4, TLA+ `NoDuplicateMergedKey` |
-| **The graph always settles** | Acyclic task graph, graph governor, per-task attempt limits | Invariants I5, I6 |
-| **Spend is bounded before it happens** | Run and daily budgets checked at dispatch | Budget tests ([ADR 017](design/adr/017-spend-is-bounded-before-it-happens.md)) |
+[what is guaranteed, and what checks it](design/architecture.md#9-what-is-guaranteed-and-what-checks-it).
 
 Coordination is plain deterministic Go: no LLM in the control plane, no agents messaging each other,
 no voting. Those are [deliberate refusals](#what-it-deliberately-does-not-do), each with a decision

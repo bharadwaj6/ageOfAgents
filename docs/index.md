@@ -1,93 +1,61 @@
 # Age of Agents
 
-**Conduct a fleet of AI coding agents on one repo, unattended, and come back to a `main` that still
-builds.**
+**Give your agent a list of coding tasks. `aoa` finishes them, even when an agent crashes, breaks the build or hits
+its usage limit.**
 
-`aoa` conducts an orchestra of coding agents. Each plays its part in its own throwaway git worktree, and
-they all read and write one shared score, an append-only Event Log, instead of talking to each other.
-The conductor is deterministic Go, never another LLM. Nothing reaches `main` until *your* build and
-tests have heard the parts played together. One static binary, one config file, git only: no database,
-no broker, no service to run.
-
+```bash
+aoa do "add a --json flag to list" "fix the date parser for leap years"
 ```
-$ aoa goal "add table-driven tests for parseUsage"
-$ aoa run
 
-  [merged  ] g-45973ca0-impl  (attempts=2 tokens=606,669)
-  total: tokens=606,669  wall=343.7s
-  all work settled
-```
+Each task gets its own agent and its own copy of the code. A finished task is added to one new branch only if your
+tests pass with it and with everything added before it. You look at the branch and merge it. It works in any git
+repository, with [Claude Code](harnesses/claude-code.md) or [Codex](harnesses/codex.md), and uses both if you have both.
 
 <div class="grid cards" markdown>
 
-- :material-rocket-launch: **[Get started](getting-started.md)** — from clone to a merged change, offline, in about ten seconds
-- :material-download: **[Install](install.md)** — `go install`, a release binary, or from source
-- :material-robot: **[Harnesses](harnesses/README.md)** — drive Claude Code, Codex, Cursor, Grok, Gemini, or any CLI you already have
-- :material-tune: **[Configuration](config-reference.md)** — every `aoa.toml` field, with defaults
-- :material-console: **[CLI reference](cli.md)** — every command and flag
-- :material-api: **[Drive it from another system](backend.md)** — the JSON contract for task boards, bots and orchestrators
-- :material-source-branch: **[Point it at your own repo](self-hosting.md)** — issues in, reviewed pull requests out, on a budget
+- :material-download: **[Install](install.md)**: one line of shell, a release binary, or Go
+- :material-rocket-launch: **[Get started](getting-started.md)**: your first tasks, and what comes back
+- :material-robot: **[Use it from your agent](plugin.md)**: the plug-in for Claude Code and Codex
+- :material-shield-lock: **[Security](security.md)**: what the agents can reach, and what `aoa` keeps them from
+- :material-console: **[Commands](cli.md)**: every command and flag
+- :material-api: **[Drive it from another system](backend.md)**: JSON for task boards, bots and other programs
 
 </div>
 
-## Why it exists
+## When things go wrong
 
-Most agent frameworks chase orchestration cleverness — role hierarchies, debate, consensus — which is
-exactly the part that better models erode. `aoa` bets the other way: **verification, not intelligence,
-is the scaling constraint.**
+| What happens | What `aoa` does |
+|---|---|
+| An agent hits its usage limit | The other agent carries on with the half-done work. With none left, `aoa` waits, if the first is back within six hours |
+| The network or the model is down | It tries again, or hands over to the other agent |
+| An agent breaks the build | It gets another try, knowing what failed. Then the other agent gets one |
+| The machine dies | `aoa do --resume` carries on from what was done |
+| A task cannot be done | The others land. `aoa status` shows why it failed and where its work is |
 
-Scheduling, state, merge and done-ness are plain deterministic Go, gated on objective signals: your
-build, your tests, your compiler. The LLM only ever emits a *candidate diff*; whether it lands is
-decided by your Gate, not by the agent. Better models sharpen the worker; the control plane is unchanged.
+## How it works
 
-## Three things a prompt can't do
-
-**If you're supervising one agent on one change: just tell it to run the tests.** You don't need this.
-`aoa` is for the other case — several agents at once, or none of them watched.
-
-**1. The agent grades its own homework.** "Only commit if the tests pass" is a *request*. The agent
-decides whether it ran them, which ones it ran, and what passing meant — and it's the same system that
-was just confident about the code. `aoa` runs your Gate itself, in its own process, against the tree on
-disk. What the agent claims isn't an input to the decision.
-
-**2. Two agents that each pass alone can still break together.** A's change is green on A's branch, B's
-is green on B's, and the merge of the two is red. Neither agent could see the other, so no prompt to
-either one catches it. This is a *semantic merge conflict*, and it is the entire reason merge queues
-exist. `aoa` merges first, runs the Gate on the **merged** state, and reverts if it's red.
-
-**3. Nobody is watching.** State is a replay of an append-only log, so a run survives a crash — kill it,
-re-run, it picks up. It stops before it burns a budget you set. It gives up on a task failing the same
-way three times instead of retrying forever. A context window survives none of that.
-
-## The shape of it
+Everything that happens is written to a log, and all state is read back from it. That is why a run survives being
+killed: the next one reads the log and carries on.
 
 ```mermaid
 flowchart LR
-    Goal(["Goal"]) --> Log[("Event Log<br/>(append-only JSONL)")]
-    Log -.->|replay| Sched{"Scheduler<br/>(deterministic Go)"}
+    Tasks(["Tasks"]) --> Log[("Event Log")]
+    Log -.->|replay| Sched{"Scheduler<br/>(a program, not a model)"}
     Sched -->|append| Log
-    Sched ==>|dispatch| W[["Worker<br/>(agent in an isolated worktree)"]]
-    W -->|candidate diff| Log
-    Sched ==>|drive| MQ[/"Merge Queue<br/>verify → merge → roll back"\]
-    MQ -->|your build + tests| Main(["main, always green"])
+    Sched ==>|starts| W[["Agents, each in<br/>its own git worktree"]]
+    W -->|changes| Log
+    Sched ==>|adds one at a time| G[/"Your tests, on the<br/>combined result"\]
+    G -->|if they pass| Branch(["One new branch"])
 ```
 
-Everything is an event, and all state is a replay of the log — so crash recovery, audit trails and every
-metric come for free rather than being built.
+No model coordinates the others, and agents do not talk to each other or vote. [Architecture](design/architecture.md)
+says why, and each such choice has a [decision record](design/adr/README.md).
 
-## What it does not do
+## Do you need it?
 
-No agent-to-agent messaging, no voting, no debate, no LLM coordinator, no role hierarchy. Those are
-[deliberate refusals](design/adr/README.md), each with an ADR saying why.
+For one change that you are watching, no: tell your agent to run the tests. Claude Code can also run several agents by
+itself. `aoa` is for the list you want to walk away from. The answer to "is it done?" comes from your tests, run by
+`aoa` on the combined result, and not from the agent that did the work.
 
-It doesn't decide what to work on, either. A task board, a chat bot, an orchestrator or CI does that, and
-hands the work over through `aoa`'s JSON contract: [drive it from another system](backend.md).
-
-## Where things stand
-
-The loop closes end to end on real repositories, with real backends, on real money — with cost
-accounting, spend governors and OpenTelemetry export. What is **not** yet established is whether the
-Gate changes outcomes at scale: the SWE-bench numbers recorded so far were produced with the Gate
-*disabled*, so those runs measure the backend agent rather than the merge queue. The numbers, and the
-caveats that go with them, are in [live evaluation](design/live_eval.md) rather than compressed into a
-headline solve-rate this project cannot stand behind.
+It does not make a model better, and it is only as good a judge as your tests are. What has been measured, with the
+results that did not go our way, and the full list of limits: [why aoa, and the evidence](why.md).
