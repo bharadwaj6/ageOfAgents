@@ -40,8 +40,9 @@ living tracker for that work. Each PR ticks its own line.
 
 ### Resuming agent: start here
 
-The work under way is [v0.6.0](v0.6-plan.md), and that page has the next step. What follows is the tracker of
-the direction it builds on; come back to it when v0.6.0 is out.
+[v0.6.0](https://github.com/bharadwaj6/ageOfAgents/releases/tag/v0.6.0) is out: `aoa do`, recovery by type of
+failure, `aoa combine`, the plug-in and safe defaults. [Its plan](v0.6-plan.md) says what was built and
+what had to be shown first. What follows is the tracker of the direction it builds on.
 
 Take the first unticked item below.
 
