@@ -63,6 +63,7 @@ nav:
   - Get started: getting-started.md
   - Use it from your agent: plugin.md
   - Security: security.md
+  - Why aoa, and the evidence: why.md
   - Harnesses:
       - Overview: harnesses/README.md
       - Claude Code: harnesses/claude-code.md

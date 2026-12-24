@@ -40,7 +40,7 @@ Then:
 1. Add a row to `TestCLIPresetArgv` in `internal/agent/agent_test.go` — that test is the contract for the
    argv a preset produces.
 2. Add a page under `docs/harnesses/` and a `nav:` entry in `mkdocs.yml` (see `publish-docs-site`), plus a row
-   in the README table. Mark it *verified* only if a real Goal actually went through it to a merge.
+   in the table of `docs/harnesses/README.md`. Mark it *verified* only if a real Goal actually went through it to a merge.
 3. Touch `parseCLIOutput` **only** if the CLI wraps its output in its own envelope (JSON with a usage
    block, say). Plain stdout needs no case.
 4. Find out what the CLI prints at a usage limit, signed out and with no network, by pointing it at a local
@@ -51,7 +51,7 @@ Then:
 ## A non-CLI backend
 
 Implement `agent.Backend`, register it in `cmd/aoa/main.go:buildBackendSingle`, and document it in
-`docs/harnesses/` and the README table. `openai`/`anthropic` are the existing native HTTP examples; an
+`docs/harnesses/`, table included. `openai`/`anthropic` are the existing native HTTP examples; an
 OpenAI-compatible endpoint is already covered by the `openai_compatible` type.
 
 ## Keep the suite offline

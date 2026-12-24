@@ -3,8 +3,9 @@
 This guide walks you through your first run of **Age of Agents** (`aoa`) — from zero to a verified,
 merged code change in a few minutes.
 
-> If you just want the commands, the [README Quick Start](https://github.com/bharadwaj6/ageOfAgents/blob/main/README.md#quickstart) is the same
-> path in a third of the space. This page explains what each step is doing and why.
+> To hand tasks to agents in a repository you already have, [`aoa do`](cli.md#aoa-do) needs no setup at all.
+> This page walks through the workspace path underneath it (`init`, `goal`, `run`, `status`) and explains
+> what each step is doing and why.
 
 ## Prerequisites
 

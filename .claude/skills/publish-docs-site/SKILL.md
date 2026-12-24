@@ -33,7 +33,7 @@ Inside `docs/`, use ordinary relative links (`design/adr/README.md`) — `--stri
 |---|---|
 | A command or flag | `docs/cli.md` |
 | An `aoa.toml` field | `docs/config-reference.md` |
-| A backend/harness | `docs/harnesses/<name>.md` + the README table |
+| A backend/harness | `docs/harnesses/<name>.md` + the table in `docs/harnesses/README.md` |
 | A design decision | an ADR under `docs/design/adr/` (see `change-architecture`) |
 
 Keep the README lean: it is the pitch and the first five minutes, not a manual. Detail goes to the site.

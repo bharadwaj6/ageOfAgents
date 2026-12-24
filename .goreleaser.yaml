@@ -33,10 +33,31 @@ archives:
     format_overrides:
       - goos: windows
         formats: [ zip ]
+# Homebrew: `brew install bharadwaj6/tap/aoa`. Needs the bharadwaj6/homebrew-tap
+# repository and a HOMEBREW_TAP_TOKEN secret that may push to it. Without the
+# secret the cask is built but not uploaded, so a release never fails on it.
+homebrew_casks:
+  - name: aoa
+    binaries: [ aoa ]
+    repository:
+      owner: bharadwaj6
+      name: homebrew-tap
+      token: '{{ envOrDefault "HOMEBREW_TAP_TOKEN" "" }}'
+    homepage: https://bharadwaj6.github.io/ageOfAgents/
+    description: Finishes a list of coding tasks with AI agents, landing only what passes your tests
+    license: MIT
+    skip_upload: '{{ if eq (envOrDefault "HOMEBREW_TAP_TOKEN" "") "" }}true{{ else }}auto{{ end }}'
+    hooks:
+      post:
+        # The binaries are not notarised; without this macOS refuses to run one.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/aoa"]
+          end
 checksum:
   name_template: 'checksums.txt'
 snapshot:
-  name_template: "{{ incpatch .Version }}-next"
+  version_template: "{{ incpatch .Version }}-next"
 changelog:
   sort: asc
   filters:
