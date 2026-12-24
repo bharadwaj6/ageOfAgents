@@ -95,8 +95,8 @@ func killedBy(err error, said string) *Unavailable {
 
 // resetRE finds the time a harness gives for its limit to end:
 //
-//	resets 7:40am (Asia/Calcutta)
-//	resets Nov 17 at 11:30pm (Asia/Calcutta)
+//	resets 7:40am (Europe/Paris)
+//	resets Nov 17 at 11:30pm (Europe/Paris)
 //	try again at 6:10 AM.
 //	try again at Dec 26th, 2026 3:05 PM.
 var resetRE = regexp.MustCompile(`(?i)(?:resets?|try again)(?: at| on)? (?:([a-z]{3,9}) (\d{1,2})(?:st|nd|rd|th)?,?(?: (\d{4}))?,?(?: at)? )?(\d{1,2})(?::(\d{2}))? ?([ap]m)\b(?: \(([A-Za-z0-9_+/-]+)\))?`)
