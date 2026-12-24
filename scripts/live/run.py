@@ -132,6 +132,7 @@ def aoa_result(s: dict, repo: Path, out: str, started: float) -> dict:
         "landed": len(merged),
         "attempts": sum(e["type"] == "WorkStarted" for e in seen),
         "interrupted": sum(e["type"] == "WorkInterrupted" for e in seen),
+        "said": goal.get("outcome", ""),  # what aoa tells its user
         "tokens": goal.get("tokens", 0), "usd": round(goal.get("cost_usd", 0), 4), "seconds": round(time.time() - started),
     }
 
@@ -328,7 +329,12 @@ def fault_run(args, s: dict, repo: Path, env: dict, started: float) -> dict:
     for name in got["agents"]:
         d = starts if name == args.agent else Path(f"{starts}.{name}")
         got["agents"][name] = len(list(d.glob("start.*")))
-    got["passed"] = all(got["accepted"]) and got["check"] and got["lost"] == got["twice"] == 0
+    # A run in which the fault did not come to bear shows nothing.
+    sign = {"kill-aoa": ("WorkInterrupted",), "kill-agent": ("WorkInterrupted", "WorkerRestarted"), "limit": ("WorkInterrupted",),
+            "tests": ("VerificationFailed",), "network": ()}[args.fault]
+    got["hit"] = not sign or any(e["type"] in sign and "merge failed" not in e["payload"].get("reason", "") for e in events(repo))
+    got["passed"] = (all(got["accepted"]) and got["check"] and got["lost"] == got["twice"] == 0
+                     and got["hit"] and got["landed"] == len(s["task"]))
     return got
 
 
