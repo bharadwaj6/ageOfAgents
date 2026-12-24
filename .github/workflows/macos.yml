@@ -1,0 +1,29 @@
+name: macOS
+
+# Apart from ci.yml because GitHub often has no macOS machine free and cancels
+# the job, which turned the CI badge red with nothing wrong in the code. The
+# triggers are the same as in ci.yml: keep them that way.
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Build & Test (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build
+        run: go build ./...
+      # macOS is where most people run aoa, and its temp directories sit behind a
+      # symbolic link, which broke `aoa sessions` there while Linux stayed green.
+      - name: Test everything
+        run: go test ./...

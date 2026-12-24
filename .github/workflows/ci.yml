@@ -60,28 +60,19 @@ jobs:
         with:
           version: latest
 
-  build:
-    name: Build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
+  windows:
+    name: Build (Windows)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
-      # GoReleaser ships darwin and windows binaries; nothing compiled them.
+      # GoReleaser ships Windows binaries; nothing else compiles them.
       - name: Build
         run: go build ./...
       # The Event Log's cross-process lock is per-OS code (flock vs LockFileEx),
-      # so exercise it on each OS; unlike the rest of the suite it needs no git.
+      # so exercise it here too; unlike the rest of the suite it needs no git.
       - name: Test file locking and the Event Log
         run: go test ./internal/filelock ./internal/ledger
-      # macOS is where most people run aoa, and its temp directories sit behind a
-      # symbolic link, which broke `aoa sessions` there while Linux stayed green.
-      - name: Test everything
-        if: matrix.os == 'macos-latest'
-        run: go test ./...
