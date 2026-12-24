@@ -47,7 +47,13 @@ stops starting work at $10.00 or 20M tokens (--max-usd)
 
 ## Install
 
-On macOS and Linux:
+On macOS:
+
+```bash
+brew install bharadwaj6/tap/aoa
+```
+
+On Linux, or without Homebrew:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bharadwaj6/ageOfAgents/main/scripts/install.sh | sh

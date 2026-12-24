@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Homebrew:** `brew install bharadwaj6/tap/aoa` on macOS.
+
 ## [0.6.0] — 2026-12-24
 
 Give `aoa` a list of coding tasks in any git repository, with nothing to set up, and get back one new branch
