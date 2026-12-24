@@ -44,7 +44,7 @@ homebrew_casks:
       name: homebrew-tap
       token: '{{ envOrDefault "HOMEBREW_TAP_TOKEN" "" }}'
     homepage: https://bharadwaj6.github.io/ageOfAgents/
-    description: Finishes a list of coding tasks with AI agents, landing only what passes your tests
+    description: Finishes a list of coding tasks with AI agents, even when one of them fails
     license: MIT
     skip_upload: '{{ if eq (envOrDefault "HOMEBREW_TAP_TOKEN" "") "" }}true{{ else }}auto{{ end }}'
     hooks:

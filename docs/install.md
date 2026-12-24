@@ -2,6 +2,12 @@
 
 You need `git`, and [Claude Code](harnesses/claude-code.md) or [Codex](harnesses/codex.md), signed in.
 
+## Homebrew (macOS)
+
+```bash
+brew install bharadwaj6/tap/aoa
+```
+
 ## One line (macOS, Linux)
 
 ```bash
