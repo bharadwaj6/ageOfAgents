@@ -35,5 +35,10 @@ Inside `docs/`, use ordinary relative links (`design/adr/README.md`) — `--stri
 | An `aoa.toml` field | `docs/config-reference.md` |
 | A backend/harness | `docs/harnesses/<name>.md` + the table in `docs/harnesses/README.md` |
 | A design decision | an ADR under `docs/design/adr/` (see `change-architecture`) |
+| A plan, status, review, test protocol or lab notes | `docs/notes/`: in the repository, not on the site |
+
+Write a published page for someone who uses `aoa` and was not there when it was built. Say what is true now, in plain
+words: what works, what does not, what is not known yet. State a failure or a limit in a sentence. How a bug was found,
+what a test script recorded and who did what belong in the issue or the pull request.
 
 Keep the README lean: it is the pitch and the first five minutes, not a manual. Detail goes to the site.

@@ -43,7 +43,7 @@ stops starting work at $10.00 or 20M tokens (--max-usd)
 ```
 
 <sub>What `aoa` prints, here with stand-ins for the two agents.
-<a href="https://bharadwaj6.github.io/ageOfAgents/design/live_eval/">What the real ones did</a>, with what went wrong.</sub>
+<a href="https://bharadwaj6.github.io/ageOfAgents/design/live_eval/">Results with real agents</a>.</sub>
 
 ## Install
 
@@ -91,8 +91,7 @@ Without tests it still works, and says of every task that nothing has checked it
 | Your laptop dies | `aoa do --resume` carries on from what was done |
 | A task cannot be done | The others land. `aoa status` shows why it failed and where its work is |
 
-Before this release, limits, crashes, broken tests and a lost network were tried on real agents:
-[what held, what broke and what is still to be shown](https://bharadwaj6.github.io/ageOfAgents/design/live_eval/).
+These were tested with Claude Code and Codex: [results with real agents](https://bharadwaj6.github.io/ageOfAgents/design/live_eval/).
 
 ## From the agent you already use
 

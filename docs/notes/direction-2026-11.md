@@ -2,15 +2,15 @@
 
 `aoa` paused in late September on two negative results. This page records what the evidence says
 before anything else is built. It proposes nothing as settled: a direction becomes a decision only
-through a new [decision record](adr/README.md).
+through a new [decision record](../design/adr/README.md).
 
 ## Why this review exists
 
 - **The Gate rejected nothing in the pilot.** The pre-registered run for
   [#103](https://github.com/bharadwaj6/ageOfAgents/issues/103) merged all 20 proposals
-  ([live evaluation](live_eval.md), Amendment 2).
+  ([SWE-bench notes](swebench.md), Amendment 2).
 - **The sessions ledger was not used.** The two-week trial of `aoa sessions` ended with its kill signal
-  fired ([roadmap](roadmap.md), Part 4; the outcome is proposed in the open
+  fired ([roadmap](https://github.com/bharadwaj6/ageOfAgents/blob/ee0f90e/docs/design/roadmap.md), Part 4; the outcome is proposed in the open
   [#240](https://github.com/bharadwaj6/ageOfAgents/pull/240)).
 - **The maintainer's read.** The Gate and the Merge Queue are human process carried over, too
   process-oriented, and merge queues are long established, so they are the wrong frame. The harnesses
@@ -102,7 +102,7 @@ was coded.
 
 There are 37 items from three sources: the 21 lessons the maintainer's agent sessions wrote down while
 working on this repository (private notes, not in the repository), 9 incidents from the Event Logs
-above, and 7 incidents recorded in the [roadmap](roadmap.md) and [live evaluation](live_eval.md) notes.
+above, and 7 incidents recorded in the [roadmap](https://github.com/bharadwaj6/ageOfAgents/blob/ee0f90e/docs/design/roadmap.md) and [live evaluation](https://github.com/bharadwaj6/ageOfAgents/blob/ee0f90e/docs/design/live_eval.md) notes.
 One further Event Log failure is excluded because its cause was never recorded. The two pull requests
 lost to parallel work were found after coding and are not among the 37.
 
@@ -228,14 +228,14 @@ Nothing is a clean delete.
 ### One decision that went against the origin on purpose
 
 The origin prompt says agents "can communicate much better" than people.
-[ADR 006](adr/006-emergent-task-graph-blackboard.md) chose the opposite: agents coordinate through
+[ADR 006](../design/adr/006-emergent-task-graph-blackboard.md) chose the opposite: agents coordinate through
 shared state, not messages. Combined with a fresh process per attempt, the result is a narrower
 hand-off than human colleagues get. That choice, more than the Gate, is why the system reads like
 tickets.
 
 ### Three places the documents and the code disagree
 
-- [ADR 003](adr/003-flat-orchestrator-worker.md) says idle workers pull Tasks. The Scheduler assigns
+- [ADR 003](../design/adr/003-flat-orchestrator-worker.md) says idle workers pull Tasks. The Scheduler assigns
   them and writes the claim itself; nothing contends for a claim.
 - Golden rule 5 says agents emit `TicketCreated`. They do not append to the log at all.
 - `StateSnapshot` has a replay case and no emitter since compaction was removed. `TicketInvalidated`
@@ -298,7 +298,7 @@ line is an inference from a source and not the source's own statement, it says s
   often they do: the near-zero rate on reviewed pull requests reflects review, not independence.
 
 Two documents could not be fetched and are not relied on: Nii's 1986 survey of blackboard systems, and
-Graydon Hoare's post on the not-rocket-science rule, which the [reading list](reading-list.md) already
+Graydon Hoare's post on the not-rocket-science rule, which the [reading list](../design/reading-list.md) already
 cites.
 
 ## What the tools already share between sessions

@@ -52,7 +52,7 @@ whether that work lands.**
    [loop engineering](../loop_engineering.md). The front door owns discovery, so `aoa` does not grow a
    discovery mechanism of its own.
 5. **The backend contract.** These are the stable, machine-readable verbs front doors build on. They
-   are delivered as a stack of increments tracked in the [roadmap](../roadmap.md):
+   are delivered as a stack of increments:
 
    | Verb | Output | Guarantee |
    |---|---|---|

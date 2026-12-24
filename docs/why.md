@@ -98,12 +98,11 @@ Claims should come with their denominators. Here is what has been measured, and 
 | What was tried | Result |
 |---|---|
 | Six open issues of four projects | Claude Code 6 of 6, Codex 6 of 6, all on the first attempt |
-| `aoa` killed, the agent killed, a usage limit, a broken test, no network: twice for each agent | 12 of 20 runs passed. 2 failed because of bugs in `aoa`, fixed since. 6 are not counted, because they did not go as set up |
-| Finished work that was lost, or done twice | none in the 20 runs |
+| `aoa` killed, the agent killed, a usage limit, a broken test, no network | Claude Code recovered in 9 of 9 runs, Codex in 3 of 5. Both failures were bugs in `aoa`, fixed in v0.6.0 |
+| Finished work lost or repeated | none |
 
-Not shown yet: Codex meeting these faults on the fixed version, and whether `aoa` does better than one session with its
-own subagents. That comparison has not been run. [The results in full](design/live_eval.md), with a fix that passed every
-test and was still wrong.
+Two things are not tested yet: those two fixes with Codex, and whether `aoa` does better than one session that runs its own
+subagents. Six more runs did not go as planned and are not counted. [All results](design/live_eval.md).
 
 **Coordination correctness: proven hermetically, on every `make check`.** The invariants I1–I6
 are asserted across **40 seeded fault-and-crash histories** (`internal/invariant`,
@@ -127,13 +126,9 @@ The emergent strategy unlocks parallelism that the single-agent and plan-first b
 | A change to an existing repo, 2026-08-24 | `codex` | the repo's Gate | merged, correct | 2 | 590,623 |
 | SWE-bench `astropy-14365`, Gate on | `grok` | the repo's own tests | Gate rejected a regression; retry resolved | 2 | — |
 
-**Whether the Gate changes outcomes at scale is not established.** In the pre-registered
-[#103 pilot](design/live_eval.md#gate-precision) (10 SWE-bench
-instances × 2 backends), the `repo` Gate **rejected 0 of 20 proposals**. That makes Gate precision
-unmeasurable on this sample, and it is published as a null result. The next pre-registered question asks
-what the Gate *lets through*. Every older SWE-bench number was produced with the Gate *disabled*, so those
-runs measure the backend, not `aoa`. All of it, caveats included, is in
-[live evaluation](design/live_eval.md).
+**Whether the Gate improves results at scale is not known.** In a pilot on 10 SWE-bench problems with two
+agents, it rejected none of 20 proposals, which is too few to measure how often it is right. The method and
+the numbers are in the [SWE-bench notes](https://github.com/bharadwaj6/ageOfAgents/blob/main/docs/notes/swebench.md).
 
 <details>
 <summary><b>Reproduce it</b></summary>

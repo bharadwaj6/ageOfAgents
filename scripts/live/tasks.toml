@@ -1,4 +1,4 @@
-# The tasks of the live tests (docs/design/v0.6-plan.md), fixed before any of them was run. What an agent is told is
+# The tasks of the live tests (docs/notes/v0.6-plan.md), fixed before any of them was run. What an agent is told is
 # `text`, and no more. `accept` is how we find out whether it did it: a test the agent never sees, copied to `as` and
 # started with `run`. An accept test fails on the commit below and passes with our own solution.
 

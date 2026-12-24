@@ -73,7 +73,7 @@ log (no bespoke instrumentation).
 
 Inspect it with `aoa diagnose [--json]`; the `aoa bench` table reports each strategy's total as a
 `MAST` column, so the hermetic suite demonstrates **0 failure modes** alongside its other guarantees.
-On live-LLM runs (see [`roadmap.md`](roadmap.md)) this histogram is the primary instrument for
+On runs with real agents this histogram is the primary instrument for
 checking whether the design's failure-mode *prevention* survives contact with a real agent.
 
 ## The verification blind spot (regression-escape rate)

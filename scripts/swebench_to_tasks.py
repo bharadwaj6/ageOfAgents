@@ -23,7 +23,7 @@ always FAIL_TO_PASS scored by swebench.harness.run_evaluation:
            ignored.
 
 `none` vs `repo` on the same instances and backend is the A/B that isolates what
-aoa's verifier-gated merge queue contributes; see docs/design/live_eval.md.
+aoa's verifier-gated merge queue contributes; see docs/notes/swebench.md.
 
 Input: a JSON array (or JSONL) of SWE-bench instances. Required fields per row:
     instance_id, repo, base_commit, problem_statement, FAIL_TO_PASS
