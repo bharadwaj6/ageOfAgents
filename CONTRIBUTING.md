@@ -17,8 +17,8 @@ ADR** explaining why, not a quiet edit. The six that shape everything:
    role hierarchies, no second control loop, no LLM coordinator. (ADR 003)
 4. **All LLM access goes through `agent.Backend`.** Never call a provider SDK or CLI from business logic.
    (ADR 004)
-5. **Agents coordinate through the shared log, not messages.** Extend the graph by emitting
-   `TicketCreated`. (ADR 006)
+5. **Agents coordinate through the shared log, not messages.** An agent never writes to the log: it
+   extends the graph by returning subtasks, which the Scheduler records as `TicketCreated`. (ADR 006)
 6. **Keep it small and portable.** One static binary, one config file, git only. A new dependency or a
    required external service needs strong justification.
 

@@ -30,8 +30,8 @@ The design is opinionated on purpose. Contradicting one of these needs a new ADR
 3. **Coordination is deterministic Go; only the work is done by LLMs.** Exactly one Scheduler; no role
    hierarchy, no second control loop, no LLM coordinator. (ADR 003)
 4. **All LLM access goes through `agent.Backend`.** Never a provider SDK or CLI from business logic. (ADR 004)
-5. **Agents coordinate through the shared log, not messages.** Extend the graph by emitting
-   `TicketCreated`. (ADR 006)
+5. **Agents coordinate through the shared log, not messages.** An agent never writes to the log: it
+   extends the graph by returning subtasks, which the Scheduler records as `TicketCreated`. (ADR 006)
 6. **Keep it small and portable.** One static binary, one config file, git only. A new dependency or a
    required external service needs strong justification. The OpenTelemetry SDK is the one sanctioned
    cluster, isolated in `internal/otel` and opt-in. (ADR 012)

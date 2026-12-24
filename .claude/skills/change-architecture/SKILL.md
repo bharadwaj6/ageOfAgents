@@ -23,7 +23,7 @@ These have been considered and rejected. Proposing one again means arguing with 
 | Multi-agent voting, debate or consensus as the merge decision | the Gate decides; agent opinion does not | 002, 005, 011 |
 | A role hierarchy, a second control loop, or an LLM coordinator | coordination is deterministic Go, one Scheduler | 003, 013 |
 | A provider SDK or CLI called from business logic | everything goes through `agent.Backend` | 004, 014 |
-| Agent-to-agent messaging | agents coordinate by emitting `TicketCreated` to the shared log | 006 |
+| Agent-to-agent messaging | agents return subtasks; the Scheduler records them as `TicketCreated` | 006 |
 | Instrumentation inside the control loop | observability is a replay projection, off by default | 012 |
 | A test that needs an API key or network | the suite is hermetic on the `mock` backend | 009 |
 

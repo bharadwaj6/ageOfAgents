@@ -7,6 +7,12 @@ on:
   # another branch got no checks at all, so the gate was decorative exactly
   # where review happens.
   pull_request:
+  # Merges made with GITHUB_TOKEN (Dependabot auto-merge) start no push run,
+  # so a stretch of them left main untested. A weekly run and a manual button
+  # close that gap.
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
 
 jobs:
   check:

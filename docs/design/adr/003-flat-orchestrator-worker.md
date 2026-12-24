@@ -4,6 +4,10 @@
 Accepted. [ADR 015](015-aoa-is-a-backend.md) scopes the refusal of an LLM coordinator to `aoa`'s own
 control plane: a front door that only submits, amends, approves or cancels is not a coordinator.
 
+Corrected 2026-12-24: nothing pulls. The Scheduler picks each dependency-ready ticket, writes
+`TicketClaimed` itself and hands the ticket to a worker, so no two workers ever contend for a claim.
+The decision below is unchanged: one deterministic loop, no coordinator LLM, a concurrency cap.
+
 ## Context
 Earlier designs used role hierarchies (a coordinator LLM, watchdog daemons, lifecycle managers) or many
 controllers. Anthropic's multi-agent work shows the **flat orchestrator–worker** topology is the simplest
