@@ -84,14 +84,18 @@ const (
 	// request failed. The Goal stays pending delivery; the next run retries.
 	DeliveryFailed EventType = "DeliveryFailed"
 	// StateSnapshot: a compaction event containing the full derived state.
-	// Used to bootstrap state without replaying the entire history.
+	// Replay-only: nothing emits it since compaction was removed, but replay
+	// still restores state from one so that older logs keep folding.
 	StateSnapshot EventType = "StateSnapshot"
 	// TicketInvalidated: a worker detected that a ticket's upstream dependencies or
 	// assumptions have changed, making its current state invalid. The DAG should
-	// re-evaluate its readiness.
+	// re-evaluate its readiness. Emitted only when a Backend sets
+	// agent.Result.Invalidated, which no shipped backend does.
 	TicketInvalidated EventType = "TicketInvalidated"
 	// TicketAmended: a worker updated a ticket's parameters or instructions dynamically,
-	// usually because of discoveries during execution.
+	// usually because of discoveries during execution. Emitted only when a
+	// Backend sets agent.Result.AmendedTitle or AmendedGuidance, which no
+	// shipped backend does.
 	TicketAmended EventType = "TicketAmended"
 	// BudgetExhausted: a run or day budget held work back (ADR 017). Past a
 	// spend limit the Scheduler dispatches no new attempt and starts no new
