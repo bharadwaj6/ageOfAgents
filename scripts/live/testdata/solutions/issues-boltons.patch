@@ -1,0 +1,30 @@
+diff --git a/boltons/strutils.py b/boltons/strutils.py
+index 39ef449..ced1782 100644
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -478,10 +478,7 @@ class DeaccenterDict(dict):
+         try:
+             de = unicodedata.decomposition(chr(key))
+             p1, _, p2 = de.rpartition(' ')
+-            if int(p2, 16) == 0x308:
+-                ch = self.get(key)
+-            else:
+-                ch = int(p1, 16)
++            ch = int(p1, 16)
+         except (IndexError, ValueError):
+             ch = self.get(key, key)
+         self[key] = ch
+diff --git a/boltons/timeutils.py b/boltons/timeutils.py
+index 2584cc1..04fd841 100644
+--- a/boltons/timeutils.py
++++ b/boltons/timeutils.py
+@@ -276,6 +276,9 @@ def decimal_relative_time(d, other=None, ndigits=0, cardinalize=True):
+     bbound, bunit, bname = _BOUNDS[b_idx]
+     f_diff = diff_seconds / timedelta.total_seconds(bunit)
+     rounded_diff = round(f_diff, ndigits)
++    if b_idx + 1 < len(_BOUNDS) and abs(rounded_diff) * bunit >= _BOUND_DELTAS[b_idx + 1]:
++        _, bunit, bname = _BOUNDS[b_idx + 1]
++        rounded_diff = round(diff_seconds / timedelta.total_seconds(bunit), ndigits)
+     if cardinalize:
+         return rounded_diff, _cardinalize_time_unit(bname, abs(rounded_diff))
+     return rounded_diff, bname

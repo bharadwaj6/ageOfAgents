@@ -1,0 +1,30 @@
+diff --git a/onoff.go b/onoff.go
+new file mode 100644
+index 0000000..0ce0b93
+--- /dev/null
++++ b/onoff.go
+@@ -0,0 +1,9 @@
++package humanize
++
++// OnOff is on or off.
++func OnOff(b bool) string {
++	if b {
++		return "on"
++	}
++	return "off"
++}
+diff --git a/yesno.go b/yesno.go
+new file mode 100644
+index 0000000..a05b0a4
+--- /dev/null
++++ b/yesno.go
+@@ -0,0 +1,9 @@
++package humanize
++
++// YesNo is yes or no.
++func YesNo(b bool) string {
++	if b {
++		return "yes"
++	}
++	return "no"
++}

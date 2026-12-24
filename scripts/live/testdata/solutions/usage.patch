@@ -1,0 +1,111 @@
+diff --git a/enum.go b/enum.go
+new file mode 100644
+index 0000000..26725df
+--- /dev/null
++++ b/enum.go
+@@ -0,0 +1,36 @@
++package pflag
++
++import (
++	"fmt"
++	"strings"
++)
++
++type enumValue struct {
++	p       *string
++	allowed []string
++}
++
++func (e *enumValue) String() string { return *e.p }
++func (e *enumValue) Type() string   { return "enum" }
++func (e *enumValue) Set(s string) error {
++	for _, a := range e.allowed {
++		if a == s {
++			*e.p = s
++			return nil
++		}
++	}
++	return fmt.Errorf("must be one of: %s", strings.Join(e.allowed, ", "))
++}
++
++// EnumVar defines a flag that takes one of the allowed values.
++func (f *FlagSet) EnumVar(p *string, name string, allowed []string, value string, usage string) {
++	*p = value
++	f.Var(&enumValue{p, allowed}, name, usage+" (one of: "+strings.Join(allowed, ", ")+")")
++}
++
++// Enum is like EnumVar and returns where the value is.
++func (f *FlagSet) Enum(name string, allowed []string, value string, usage string) *string {
++	p := new(string)
++	f.EnumVar(p, name, allowed, value, usage)
++	return p
++}
+diff --git a/flag.go b/flag.go
+index 82ef2ce..67609e9 100644
+--- a/flag.go
++++ b/flag.go
+@@ -222,6 +222,7 @@ type Flag struct {
+ 	Hidden              bool                // used by cobra.Command to allow flags to be hidden from help/usage text
+ 	ShorthandDeprecated string              // If the shorthand of this flag is deprecated, this string is the new or now thing to use
+ 	Annotations         map[string][]string // used by cobra.Command bash autocomple code
++	hideDefault         bool
+ }
+ 
+ // Value is the interface to the dynamic value stored in a flag.
+@@ -516,6 +517,16 @@ func (f *FlagSet) MarkShorthandDeprecated(name string, usageMessage string) erro
+ 	return nil
+ }
+ 
++// MarkDefaultHidden leaves the default of a flag out of the usage text.
++func (f *FlagSet) MarkDefaultHidden(name string) error {
++	flag := f.Lookup(name)
++	if flag == nil {
++		return &NotExistError{name: name, messageType: flagNotExistMessage}
++	}
++	flag.hideDefault = true
++	return nil
++}
++
+ // MarkHidden sets a flag to 'hidden' in your program. It will continue to
+ // function but will not show up in help or usage messages.
+ func (f *FlagSet) MarkHidden(name string) error {
+@@ -830,8 +841,8 @@ func (f *FlagSet) FlagUsagesWrapped(cols int) string {
+ 		}
+ 
+ 		line += usage
+-		if !flag.defaultIsZeroValue() {
+-			if flag.Value.Type() == "string" {
++		if !flag.defaultIsZeroValue() && !flag.hideDefault {
++			if flag.Value.Type() == "string" && strings.ContainsAny(flag.DefValue, "'\"` \t\n") {
+ 				line += fmt.Sprintf(" (default %q)", flag.DefValue)
+ 			} else {
+ 				line += fmt.Sprintf(" (default %s)", flag.DefValue)
+diff --git a/flag_test.go b/flag_test.go
+index edb7abd..6244cc8 100644
+--- a/flag_test.go
++++ b/flag_test.go
+@@ -1534,7 +1534,7 @@ const defaultOutput = `      --A                         for bootstrapping, allo
+       --IPNet ipNet               IP network with no default
+       --Ints ints                 int slice with zero default
+       --N int                     a non-zero int (default 27)
+-      --ND1 string[="bar"]        a string with NoOptDefVal (default "foo")
++      --ND1 string[="bar"]        a string with NoOptDefVal (default foo)
+       --ND2 num[=4321]            a num with NoOptDefVal (default 1234)
+       --StringArray stringArray   string array with zero default
+       --StringSlice strings       string slice with zero default
+diff --git a/printusage_test.go b/printusage_test.go
+index 3050344..f5fb4ca 100644
+--- a/printusage_test.go
++++ b/printusage_test.go
+@@ -55,9 +55,9 @@ const expectedOutput2 = `      --long-form                    Some description
+                                        multiline
+   -o, --other-very-long-arg string   Some very long description having
+                                      break the limit (default
+-                                     "long-default-value")
++                                     long-default-value)
+   -l, --some-very-long-arg string    Some very long description having
+-                                     break the limit (default "test")
++                                     break the limit (default test)
+       --some-very-long-arg2 string   Some very long description
+                                      with line break
+                                      multiple (default "very long default

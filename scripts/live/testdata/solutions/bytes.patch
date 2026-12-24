@@ -1,0 +1,46 @@
+diff --git a/boltons/strutils.py b/boltons/strutils.py
+index 39ef449..172315a 100644
+--- a/boltons/strutils.py
++++ b/boltons/strutils.py
+@@ -552,7 +552,21 @@ _SIZE_BOUNDS.append((float('inf'), ''))
+ _SIZE_RANGES = list(zip(_SIZE_BOUNDS, _SIZE_BOUNDS[1:]))
+ 
+ 
+-def bytes2human(nbytes, ndigits=0):
++def human2bytes(text):
++    """The reverse of :func:`bytes2human`.
++
++    >>> human2bytes('126K')
++    129024
++    """
++    match = re.fullmatch(r'\s*([+-]?\d+(?:\.\d*)?)([BKMGTPEZY]?)\s*', text, re.I)
++    if not match:
++        raise ValueError(f'expected a number of bytes, not {text!r}')
++    number, symbol = match.groups()
++    size = 1024 ** _SIZE_SYMBOLS.index(symbol.upper() or 'B')
++    return int(number) * size if number.lstrip('+-').isdigit() else int(float(number) * size)
++
++
++def bytes2human(nbytes, ndigits=0, si=False):
+     """Turns an integer value of *nbytes* into a human readable format. Set
+     *ndigits* to control how many digits after the decimal point
+     should be shown (default ``0``).
+@@ -568,12 +582,16 @@ def bytes2human(nbytes, ndigits=0):
+     >>> bytes2human(1024 ** 8)
+     '1Y'
+     """
++    if isinstance(nbytes, bool):
++        raise TypeError('expected a number of bytes, not a bool')
+     if isinstance(nbytes, float) and not math.isfinite(nbytes):
+         raise ValueError(f'expected a finite number of bytes, not {nbytes!r}')
+     abs_bytes = abs(nbytes)
+     # pick the unit after rounding, so e.g. 1023.99K displays as 1M
+-    for (size, symbol), (next_size, next_symbol) in _SIZE_RANGES:
+-        if round(abs_bytes / size, ndigits) < 1024:
++    step = 1000 if si else 1024
++    for power, symbol in enumerate(_SIZE_SYMBOLS):
++        size = step ** power
++        if round(abs_bytes / size, ndigits) < step:
+             break
+     hnbytes = float(nbytes) / size
+     return '{hnbytes:.{ndigits}f}{symbol}'.format(hnbytes=hnbytes,
