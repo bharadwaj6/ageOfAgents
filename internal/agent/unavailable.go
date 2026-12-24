@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,7 +17,7 @@ import (
 // another agent, or with this one later (ADR 024). A Backend returns it wrapped,
 // for errors.As to find.
 type Unavailable struct {
-	Kind   api.InterruptKind // InterruptLimit, InterruptSignedOut or InterruptOutage
+	Kind   api.InterruptKind // InterruptLimit, InterruptSignedOut, InterruptOutage or InterruptKilled
 	Until  time.Time         // when the agent said it can be used again; zero when it did not say
 	Detail string            // what it said
 	Err    error             // the exit status behind it; may be nil
@@ -43,9 +45,18 @@ var (
 	outRE   = regexp.MustCompile(`(?i)rate[ _-]?limit|too many requests|overloaded|at capacity|high demand|temporarily (limiting|unavailable)|credentials changed during refresh|service unavailable|(status|error|http)[ :]{1,3}(429|5\d\d)\b|connection (failed|error|refused|reset|closed)|unable to connect|waiting for network|stream disconnected|error sending request|network (error|is unreachable|unreachable)|no such host|could not resolve|fetch failed|ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN`)
 )
 
+// asideRE matches a log line that does not say why a run ended: one that is not
+// about an error.
+var asideRE = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\S+\s+(TRACE|DEBUG|INFO|WARN)\b`)
+
+// mcpRE matches a line about one of the user's MCP servers. Each has a sign-in, a
+// connection and limits of its own, which say nothing about the agent's.
+var mcpRE = regexp.MustCompile(`(?im)^.*(?:^|[^a-z])r?mcp(?:[^a-z]|$).*$`)
+
 // classify reads a failed run's explanation and returns what made the agent
 // unusable, or nil when the failure is the attempt's own.
 func classify(detail string, now time.Time) *Unavailable {
+	detail = strings.TrimSpace(mcpRE.ReplaceAllString(detail, ""))
 	switch {
 	case limitRE.MatchString(detail):
 		return &Unavailable{Kind: api.InterruptLimit, Until: resetTime(detail, now), Detail: detail}
@@ -55,6 +66,31 @@ func classify(detail string, now time.Time) *Unavailable {
 		return &Unavailable{Kind: api.InterruptOutage, Detail: detail}
 	}
 	return nil
+}
+
+// killed reports whether err is that of a process that died of a signal. One that
+// passes on the death of what it runs, as shells do, exits with 128 and the number
+// of the signal.
+func killed(err error) bool {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return false
+	}
+	code := exit.ExitCode() // -1 for a signal
+	return code == -1 || code > 128 && code < 160
+}
+
+// killedBy is what a run that ended with err was interrupted by when it was
+// killed, and nil when it was not. said is what it left on its way out.
+func killedBy(err error, said string) *Unavailable {
+	if !killed(err) {
+		return nil
+	}
+	detail := "its process was killed (" + err.Error() + ")"
+	if said != "" {
+		detail += ": " + said
+	}
+	return &Unavailable{Kind: api.InterruptKilled, Detail: detail}
 }
 
 // resetRE finds the time a harness gives for its limit to end:

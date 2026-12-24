@@ -28,6 +28,10 @@ const (
 	// longer than the last (half an hour in all), before they count as failures
 	// of the attempt. Without it, one that can never work would be tried for ever.
 	maxOutages = 8
+	// maxAgentDeaths is how often in a row an agent's process may be killed while
+	// it works on a task before that counts as a failure of the attempt: the task
+	// may well be what does it, by using up the memory for one.
+	maxAgentDeaths = 2
 	// maxCrashes is how often in a row aoa may die while working on a task before
 	// the task is given up on: it is the likely cause, and what the lost attempts
 	// spent is on no log, so no budget would end it.
@@ -50,7 +54,7 @@ type UnavailableError struct {
 func (e *UnavailableError) Error() string {
 	var why []string
 	for name, h := range e.Holds {
-		line := name + ": " + strings.TrimSpace(strings.SplitN(h.Reason, "\n", 2)[0])
+		line := name + ": " + strings.TrimSpace(strings.SplitN(strings.TrimPrefix(h.Reason, "[...truncated...]\n"), "\n", 2)[0])
 		if cmd := agent.CLIPresetSignIn(name); cmd != "" && h.Kind == api.InterruptSignedOut {
 			line += ", sign in with `" + cmd + "`"
 		}
@@ -158,7 +162,14 @@ func (o *Orchestrator) interrupt(j dispatchJob, worker string, kind api.Interrup
 func (o *Orchestrator) agentFailed(ctx context.Context, j dispatchJob, worker string, err error, u usage) {
 	var un *agent.Unavailable
 	if ctx.Err() == nil && errors.As(err, &un) {
-		until, ok, herr := o.holdUntil(j.agent.Name(), un)
+		var until time.Time
+		var ok bool
+		var herr error
+		if un.Kind == api.InterruptKilled {
+			ok = j.deaths < maxAgentDeaths // nothing is wrong with the agent: no hold on it
+		} else {
+			until, ok, herr = o.holdUntil(j.agent.Name(), un)
+		}
 		if herr != nil {
 			o.recordDispatchErr(fmt.Errorf("hold %s: %w", j.agent.Name(), herr))
 			return
@@ -196,6 +207,7 @@ var unfinishedBecause = map[api.InterruptKind]string{
 	api.InterruptLimit:     "the agent working on it reached its usage limit",
 	api.InterruptSignedOut: "the agent working on it was signed out",
 	api.InterruptOutage:    "the agent working on it lost its connection",
+	api.InterruptKilled:    "the process of the agent working on it was killed",
 	api.InterruptStopped:   "it was stopped",
 	api.InterruptCrashed:   "the program running it died",
 }

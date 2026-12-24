@@ -333,6 +333,9 @@ const (
 	// InterruptOutage: the agent could not reach its model, or the model could
 	// not take the work: no network, an overloaded or failing service.
 	InterruptOutage InterruptKind = "outage"
+	// InterruptKilled: the agent's process died of a signal that aoa did not send:
+	// somebody or the system killed it, or it crashed.
+	InterruptKilled InterruptKind = "killed"
 	// InterruptStopped: aoa was told to stop.
 	InterruptStopped InterruptKind = "stopped"
 	// InterruptCrashed: the aoa process running the attempt died. Recorded by the

@@ -136,6 +136,7 @@ type Ticket struct {
 	AgentErrored  bool              // the last of those broke down by itself, rather than being rejected
 	Interrupted   api.InterruptKind // why the latest attempt stopped part way; empty when it did not
 	Crashes       int               // times in a row that aoa died while an attempt at it was running
+	AgentDeaths   int               // times in a row that Agent's process was killed while it worked on it
 	Checkout      string            // worktree of the latest attempt, until it is removed or handed over
 	AgentPID      int               // process of the latest attempt's harness; 0 when not recorded
 	AgentStarted  string            // when that process started, as the system prints it
@@ -322,7 +323,7 @@ func (s *State) Apply(e api.Event) error {
 			t.Status = StatusRunning
 			t.LastActivity = e.Timestamp
 			if p.Agent != t.Agent {
-				t.Agent, t.AgentFailures, t.AgentErrored = p.Agent, 0, false
+				t.Agent, t.AgentFailures, t.AgentErrored, t.AgentDeaths = p.Agent, 0, false, 0
 			}
 			t.endAttempt()
 			t.Checkout = p.Worktree
@@ -355,7 +356,7 @@ func (s *State) Apply(e api.Event) error {
 				t.Summary = p.Summary
 				t.Trace = p.Trace
 			}
-			t.Crashes = 0
+			t.Crashes, t.AgentDeaths = 0, 0
 			// It works. A limit or an outage still runs its time: another worker may
 			// have met it since this one last asked for anything.
 			if h := s.Agents[t.Agent]; h != nil {
@@ -605,8 +606,11 @@ func (s *State) Apply(e api.Event) error {
 			t.Worker = ""
 			t.endAttempt()
 			t.Interrupted, t.Checkout = p.Kind, p.Worktree
-			if p.Kind == api.InterruptCrashed {
+			switch p.Kind {
+			case api.InterruptCrashed:
 				t.Crashes++
+			case api.InterruptKilled:
+				t.AgentDeaths++
 			}
 			t.LastActivity = e.Timestamp
 		}

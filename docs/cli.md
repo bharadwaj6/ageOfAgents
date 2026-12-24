@@ -78,6 +78,7 @@ except for `repo` and `[delivery]`, which `aoa do` decides.
 | every agent is at its limit | waits until the first one is back, if that is within six hours; otherwise stops and says when |
 | the connection or the model's service fails | the other agent carries on; with none, tries again after 15 seconds, then less and less often |
 | an agent is signed out | the other agent carries on; with none, stops and names the command to sign in |
+| an agent's process is killed or crashes | the same agent carries on with the unfinished work; from the third time in a row it counts as a failed attempt |
 | the tests fail | the agent tries once more, knowing why; then the other agent gets one try |
 | you press Ctrl-C, or `aoa` or the machine dies | nothing is lost: `aoa do --resume` stops any agent left over and carries on from what was done |
 

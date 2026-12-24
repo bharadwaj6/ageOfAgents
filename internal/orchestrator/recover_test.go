@@ -217,6 +217,63 @@ func TestASignedOutAgentIsAskedAgainByTheNextRun(t *testing.T) {
 	require.Empty(t, h.state(t).Agents, "it works again")
 }
 
+// An agent whose process is killed costs the task nothing: the same one goes on
+// at once in the same directory. When it happens every time, the task may be the
+// reason, so it counts, and the next agent gets its turn.
+func TestAKilledAgentCarriesOn(t *testing.T) {
+	a := &fakeAgent{name: "a", do: func(_ context.Context, n int, task agent.Task) (agent.Result, error) {
+		if n == 1 {
+			return agent.Result{}, half(task, unavailable(api.InterruptKilled, time.Time{}))
+		}
+		return agent.Result{}, put(task, "rest.txt")
+	}}
+	o, h := setup(t, a, gateOf("true"), Options{Concurrency: 1, MaxAttempts: 1, Fallbacks: []agent.Backend{writes("b", "b.txt")}})
+	h.submitGoal(t, "g1", "do it")
+	require.NoError(t, o.Run(context.Background()))
+	tk := h.state(t).Tickets["g1-impl"]
+	require.Equal(t, state.StatusMerged, tk.Status)
+	require.Equal(t, 1, tk.Attempts)
+	require.Equal(t, "a", tk.Agent)
+	require.Equal(t, a.tasks[0].Worktree, a.tasks[1].Worktree)
+	require.Contains(t, a.tasks[1].Unfinished, "was killed")
+	require.FileExists(t, filepath.Join(h.repo.Dir, "half.txt"))
+	require.Empty(t, h.state(t).Agents, "nothing is wrong with the agent, so there is no hold on it")
+}
+
+// An agent that changes nothing usually says why. It is on the log for the next
+// attempt and for the user.
+func TestAnAgentThatChangesNothingIsQuoted(t *testing.T) {
+	a := &fakeAgent{name: "a", do: func(context.Context, int, agent.Task) (agent.Result, error) {
+		return agent.Result{Trace: strings.Repeat("Looking. ", 200) + "It is there already."}, nil
+	}}
+	o, h := setup(t, a, gateOf("true"), Options{Concurrency: 1, MaxAttempts: 2})
+	h.submitGoal(t, "g1", "do it")
+	require.NoError(t, o.Run(context.Background()))
+	tk := h.state(t).Tickets["g1-impl"]
+	require.Equal(t, state.StatusFailed, tk.Status)
+	require.True(t, strings.HasPrefix(tk.LastFailReason, "agent produced no changes\nIt said: …"), tk.LastFailReason)
+	require.True(t, strings.HasSuffix(tk.LastFailReason, "It is there already."), tk.LastFailReason)
+	require.Less(t, len(tk.LastFailReason), 700)
+	require.Contains(t, a.tasks[1].LastFailure, "It is there already.")
+}
+
+func TestAnAgentKilledEveryTimeIsReplaced(t *testing.T) {
+	dies := func(name string) *fakeAgent {
+		return &fakeAgent{name: name, do: func(_ context.Context, _ int, task agent.Task) (agent.Result, error) {
+			return agent.Result{}, half(task, unavailable(api.InterruptKilled, time.Time{}))
+		}}
+	}
+	a, b := dies("a"), dies("b")
+	o, h := setup(t, a, gateOf("true"), Options{Concurrency: 1, MaxAttempts: 2, Fallbacks: []agent.Backend{b}})
+	h.submitGoal(t, "g1", "do it")
+	require.NoError(t, o.Run(context.Background()))
+	require.Equal(t, state.StatusFailed, h.state(t).Tickets["g1-impl"].Status)
+	require.Equal(t, maxAgentDeaths+1, a.attempts())
+	require.Equal(t, maxAgentDeaths+1, b.attempts(), "the next agent starts with a clean slate")
+	require.True(t, b.tasks[0].NoResult, "it is told that there was nothing to verify")
+	require.Contains(t, b.tasks[0].LastFailure, "says no")
+}
+
 // An outage is waited out for longer and longer, and one that never ends is a
 // failure in the end.
 func TestAnOutageIsRetriedAndThenGivenUpOn(t *testing.T) {

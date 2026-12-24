@@ -171,6 +171,13 @@ func runCLI(ctx context.Context, started func(pid int), env []string, dir, name 
 			started(cmd.Process.Pid)
 		}
 		err = cmd.Wait()
+		if killed(err) && ctx.Err() == nil {
+			// What it had started may live on, and would go on changing a directory
+			// that another agent carries on in.
+			if kerr := proc.KillGroup(cmd.Process.Pid); kerr != nil {
+				err = fmt.Errorf("%v, and what it started goes on: %w", err, kerr)
+			}
+		}
 	}
 	return stdout.String(), stderr.String(), err
 }
@@ -210,7 +217,7 @@ func (c *CLI) Run(ctx context.Context, task Task) (Result, error) {
 	if model == "" {
 		model = c.name
 	}
-	detail, reported := failureDetail(stdout, stderr)
+	detail, cause, reported := failureDetail(stdout, stderr)
 	if err == nil && reported {
 		err = errReported // claude has said "is_error" with an exit status of 0
 	}
@@ -219,11 +226,21 @@ func (c *CLI) Run(ctx context.Context, task Task) (Result, error) {
 		// whatever it last printed. One that ran out of time has, when the last
 		// thing it reported was an error: codex waits for a lost network for as
 		// long as it is let.
+		var u *Unavailable
 		if ctx.Err() == nil || reported && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			if u := classify(detail, time.Now()); u != nil {
-				u.Err = err
-				return Result{Tokens: tokens, Model: model, CostUSD: cost}, fmt.Errorf("%s: %w", c.name, u)
+			// One that was killed had no chance to say why it ended, and what it said
+			// before is about something else.
+			if dead := ctx.Err() == nil && killed(err); reported || !dead {
+				if u = classify(cause, time.Now()); u != nil {
+					u.Err = err
+				}
 			}
+			if u == nil && ctx.Err() == nil {
+				u = killedBy(err, cause)
+			}
+		}
+		if u != nil {
+			return Result{Tokens: tokens, Model: model, CostUSD: cost}, fmt.Errorf("%s: %w", c.name, u)
 		}
 		// Say what the harness said: "exit status 1" alone gave a human nothing
 		// to act on, and cost two retries on a harness that was merely signed
@@ -593,8 +610,11 @@ func BuildPrompt(task Task) string {
 		b.WriteString(task.Conventions)
 		b.WriteString("\n\n")
 	}
-	if task.Goal != "" {
-		fmt.Fprintf(&b, "Overall goal: %s\n\n", task.Goal)
+	// Only when there is more to the goal than this task. Codex has read a list of
+	// the tasks "each done by a different agent" as one to hand out, and did them all.
+	if task.Goal != "" && !strings.Contains(task.Title, task.Goal) {
+		fmt.Fprintf(&b, "For context, the goal that your task is a part of. Other agents are already doing the rest of it: "+
+			"do only your own task, and do not start agents for the others.\n\n%s\n\n", task.Goal)
 	}
 	if task.DepContext != "" {
 		b.WriteString("Completed dependencies you can build on:\n")
@@ -607,7 +627,13 @@ func BuildPrompt(task Task) string {
 			"most likely uncommitted. Look at `git status`, `git diff` and `git log -3` first, then carry on from there: "+
 			"keep what is right, finish what is missing, and do not start over.\n\n", task.Unfinished)
 	}
-	if task.Attempt > 1 && task.LastFailure != "" {
+	switch {
+	case task.Attempt <= 1 || task.LastFailure == "":
+	case task.NoResult:
+		fmt.Fprintf(&b, "This is attempt %d. The previous attempt ended without a change to verify, for the reason below. "+
+			"It may have nothing to do with the task; if it is something you can avoid, avoid it.\n\n%s\n\n",
+			task.Attempt, tailLines(task.LastFailure, maxFailureChars))
+	default:
 		fmt.Fprintf(&b, "This is attempt %d. The previous attempt failed the verification Gate "+
 			"with the output below. Diagnose the cause and fix it; do not repeat the same mistake.\n\n",
 			task.Attempt)
@@ -656,8 +682,13 @@ var errReported = errors.New("the agent reported an error")
 //
 // Otherwise the detail is the tail of the output, stderr last, since the cause is
 // printed last. A JSON {"type":"error"} line earlier in it still wins.
-func failureDetail(stdout, stderr string) (detail string, reported bool) {
+//
+// cause is the part of it that may say why the run ended, which is what classify
+// is to read. The rest of an output does not: events are the agent's own words,
+// and a log warns of things that the run survived.
+func failureDetail(stdout, stderr string) (detail, cause string, reported bool) {
 	msg := ""
+	var said []string
 	for _, line := range strings.Split(strings.TrimSpace(joinOutput(stdout, stderr)), "\n") {
 		var ev struct {
 			Type    string `json:"type"`
@@ -669,6 +700,9 @@ func failureDetail(stdout, stderr string) (detail string, reported bool) {
 			Result  string `json:"result"`
 		}
 		if !strings.HasPrefix(strings.TrimSpace(line), "{") || json.Unmarshal([]byte(line), &ev) != nil {
+			if !asideRE.MatchString(line) && !mcpRE.MatchString(line) {
+				said = append(said, line)
+			}
 			continue // not an event: a banner, or a log line on stderr
 		}
 		reported = true
@@ -686,13 +720,14 @@ func failureDetail(stdout, stderr string) (detail string, reported bool) {
 		}
 	}
 	if msg == "" {
-		msg = tailLines(strings.TrimSpace(joinOutput(stdout, stderr)), maxFailureDetail)
+		cause = tailLines(strings.TrimSpace(strings.Join(said, "\n")), maxFailureDetail)
+		return strings.TrimSpace(tailLines(strings.TrimSpace(joinOutput(stdout, stderr)), maxFailureDetail)), cause, reported
 	}
 	msg = strings.TrimSpace(msg)
 	if len(msg) > maxFailureDetail {
 		msg = strings.ToValidUTF8(msg[:maxFailureDetail], "") + "…"
 	}
-	return msg, reported
+	return msg, msg, reported
 }
 
 // tailLines returns at most max trailing bytes of s, trimmed to a line boundary

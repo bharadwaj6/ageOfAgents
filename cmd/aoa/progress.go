@@ -204,6 +204,9 @@ func (p *progress) apply(e api.Event) string {
 		if w.Kind == api.InterruptCrashed {
 			return p.paint("33", "  ↻ ") + n + " was cut off when aoa last died"
 		}
+		if w.Kind == api.InterruptKilled {
+			return p.paint("33", "  ↻ ") + n + " " + agentList([]string{w.Agent}, "") + " was killed"
+		}
 		return p.paint("33", "  ⏸ ") + n + " " + holdLine(w.Agent, w.Kind, w.Until, w.Reason)
 	case api.WorkerRestarted, api.VerificationFailed:
 		return p.paint("33", "  ↻ ") + n + " " + plainReason(id.Reason) + " — trying again"
