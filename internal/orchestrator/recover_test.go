@@ -92,6 +92,14 @@ func (c *fakeClock) Sleep(d time.Duration) {
 	c.mu.Unlock()
 }
 
+// on makes a run use the clock. Run also sleeps between its looks at a busy
+// worker, and how many looks fit in depends on the machine, so a look moves the
+// clock by next to nothing: what the tests measure is the waiting.
+func (c *fakeClock) on(opt Options) Options {
+	opt.Now, opt.Sleep, opt.PollInterval = c.Now, c.Sleep, time.Nanosecond
+	return opt
+}
+
 // ofType lists the log's events of one type.
 func (h *harness) ofType(t *testing.T, typ api.EventType) []api.Event {
 	t.Helper()
@@ -156,10 +164,10 @@ func TestTheRunWaitsForALimitToEnd(t *testing.T) {
 		return agent.Result{}, put(task, "done.txt")
 	}
 	var waits []*UnavailableError
-	o, h := setup(t, a, gateOf("true"), Options{
-		Concurrency: 1, MaxAttempts: 1, Now: clock.Now, Sleep: clock.Sleep,
+	o, h := setup(t, a, gateOf("true"), clock.on(Options{
+		Concurrency: 1, MaxAttempts: 1,
 		OnWait: func(e *UnavailableError) { waits = append(waits, e) },
-	})
+	}))
 	h.submitGoal(t, "g1", "do it")
 	require.NoError(t, o.Run(context.Background()))
 
@@ -182,7 +190,7 @@ func TestALongLimitEndsTheRunUntilLater(t *testing.T) {
 		}
 		return agent.Result{}, put(task, "rest.txt")
 	}
-	o, h := setup(t, a, gateOf("true"), Options{Concurrency: 1, MaxAttempts: 1, Now: clock.Now, Sleep: clock.Sleep})
+	o, h := setup(t, a, gateOf("true"), clock.on(Options{Concurrency: 1, MaxAttempts: 1}))
 	h.submitGoal(t, "g1", "do it")
 	begin := clock.Now()
 	var gone *UnavailableError
@@ -283,7 +291,7 @@ func TestAnOutageIsRetriedAndThenGivenUpOn(t *testing.T) {
 		at = append(at, clock.Now())
 		return agent.Result{}, unavailable(api.InterruptOutage, time.Time{})
 	}}
-	o, h := setup(t, a, gateOf("true"), Options{Concurrency: 1, MaxAttempts: 1, Now: clock.Now, Sleep: clock.Sleep})
+	o, h := setup(t, a, gateOf("true"), clock.on(Options{Concurrency: 1, MaxAttempts: 1}))
 	h.submitGoal(t, "g1", "do it")
 	require.NoError(t, o.Run(context.Background()))
 	tk := h.state(t).Tickets["g1-impl"]
@@ -341,7 +349,7 @@ func TestOneOutageMetByManyWorkersIsCountedOnce(t *testing.T) {
 		}
 		return agent.Result{}, put(task, task.TicketID)
 	}
-	o, h := setup(t, a, gateOf("true"), Options{Concurrency: 4, MaxAttempts: 1, Now: clock.Now, Sleep: clock.Sleep})
+	o, h := setup(t, a, gateOf("true"), clock.on(Options{Concurrency: 4, MaxAttempts: 1}))
 	for _, g := range []string{"g1", "g2", "g3", "g4"} {
 		h.submitGoal(t, g, g)
 	}
