@@ -4,6 +4,68 @@ The hermetic suite (mock backend) proves the coordination machinery is correct; 
 other half — *does aoa actually drive a real LLM to a green, merged change?* The harness for it is
 `internal/liveeval` + `aoa eval` (ADR 009); the scripts below make it one command.
 
+## `aoa do` with Claude Code and Codex (2026-12-24)
+
+What [v0.6.0](v0.6-plan.md) had to show. The tasks, the hidden tests that judge them and the rules were on `main`
+before the first run ([`scripts/live`](https://github.com/bharadwaj6/ageOfAgents/tree/main/scripts/live)); the raw
+results are in `results-2026-12-24.jsonl` there. Claude Code 2.1.355 (its default model here was
+`claude-sonnet-5-6`), Codex 0.179.0 with its default model. Dollars are what Claude Code reports; Codex reports none.
+
+### Six open issues of four projects
+
+Each agent did all six, on the first attempt, and every combined branch passed the project's own tests.
+
+| Issues | Claude Code | Codex |
+|---|---|---|
+| go-humanize #196 | 37 s, $0.55 | 57 s |
+| boltons #832, #904 | 57 s, $0.62 | 133 s |
+| python-tabulate #434, #534 | 56 s, $0.62 | 128 s |
+| cookie #295 | 148 s, $0.62 | 109 s |
+
+Passing the tests is not the same as being right:
+
+- **Codex's fix of go-humanize #196 breaks other words.** It makes an exception for "stomach" only, so "monarch",
+  "epoch" and "tech", right before, become "monarches", "epoches" and "teches". Neither the project's tests nor ours
+  have such a word. It counts as done, because the rules were fixed before.
+- **Both agents raised cookie's own limit on the size of its bundle**, from 1.4 to 1.6 KB, to make room for the fix. So
+  did our solution. A Gate cannot tell a limit that had to move from one that was moved to get through.
+
+### Faults
+
+Two small tasks, one after the other, and something goes wrong during the second. A run passes if both tasks land, the
+fault was met, and nothing that had landed is lost or done again. The limit is simulated: the agent works for up to 25
+seconds, is stopped, and its place is taken by the message the real one prints.
+
+| Fault | Claude Code, round 1 | Claude Code, round 2 | Codex, round 1 | Codex, round 2 |
+|---|---|---|---|---|
+| `aoa` is killed, then `--resume` | passed | passed | passed | cut short |
+| the agent is killed | passed, at the cost of an attempt | passed | **failed** | cut short |
+| the agent reaches its limit | passed, Codex took over | cut short | passed, Claude Code took over | passed, Claude Code took over |
+| the agent leaves a broken test | passed | passed | **failed** | cut short |
+| 30 seconds without network | passed | passed | passed | cut short |
+
+Nothing that had landed was lost or done again in any of the 20 runs.
+
+**What failed was `aoa`**, and round 2 is on the version with the fixes
+([#258](https://github.com/bharadwaj6/ageOfAgents/pull/258)):
+
+- The killed Codex had logged that one of the user's MCP servers was not signed in. `aoa` took that for Codex being
+  signed out, and stopped with one of two tasks done.
+- Codex read the list of tasks, "each done by a different agent", as one to hand out, and did both in the first attempt.
+  The second then conflicted, its retry found nothing left to do, and `aoa` reported one task of two. `run.py` had
+  recorded this run as passed (`"passed": true` in the raw results); it now also asks whether the fault was met and
+  both tasks landed.
+- A killed agent cost its task an attempt and the unfinished work, against [ADR 024](adr/024-an-interruption-is-not-a-failure.md).
+
+**What was cut short:** Codex reached its real usage limit a minute into round 2. Its runs that had no other agent to go
+to stopped with one of two tasks landed, saying why, until when, and how to carry on. They show nothing about the fault they were
+for. In Claude Code's limit run, Codex was the one to take over and could not. In Codex's limit run the limit was the real
+one, and Claude Code finished the task from where it stood.
+
+So these are not shown yet on the fixed version: Codex carrying on after it was killed, after `aoa` was, after a broken
+test and after a lost network. The comparison with a single session and its own subagents (`run.py related`) has not
+been run, and nothing is claimed about it.
+
 ## First live run (the smoke test)
 
 `scripts/live_smoke.sh` seeds a repo with a deliberately failing test (`mathx.Add` returns `0`; a test
