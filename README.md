@@ -34,7 +34,7 @@ stops starting work at $15.00 or 30M tokens (--max-usd)
   ✓ 2 landed in 3m12s ($0.41)
   ↻ 3 check failed: go test ./... — trying again
   ✓ 3 landed in 6m04s ($0.77)
-  ⏸ 1 Claude Code reached its usage limit, next try 18:40
+  ⏸ 1 Claude Code reached its usage limit, next try at 18:40
   ▸ 1 Codex carries on with the unfinished work
   ✓ 1 landed in 11m30s
 
@@ -52,11 +52,6 @@ lands on the new branch only if your tests pass with it **and** with everything 
 checkout, your branch and your uncommitted changes are never touched, and nothing is pushed.
 
 ## Install
-
-> [!NOTE]
-> `aoa do`, `aoa combine` and the plug-in are on `main` and **not in a release yet**. Until v0.6.0 is out,
-> install with `go install github.com/bharadwaj6/ageOfAgents/cmd/aoa@main` (Go 1.26.4+). The commands below
-> install v0.5.0, which does not have them.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bharadwaj6/ageOfAgents/main/scripts/install.sh | sh

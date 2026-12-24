@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-27
+
+Give `aoa` a list of coding tasks in any git repository, with nothing to set up, and get back one new branch
+with what passed your tests. `aoa do` is the new way in. When an agent hits its usage limit, crashes or loses
+the network, the work carries on, with the other agent if you have both Claude Code and Codex, and the task
+loses no attempt. `aoa combine` does the same check for branches that agents have already finished.
+
+**Before you upgrade a workspace**, four defaults are stricter:
+
+- Every Goal has a spending limit, $25 or 50 million tokens, also where `max_usd_per_goal` and
+  `max_tokens_per_goal` are not set or `0`, which used to mean none. For no limit, use a negative number.
+- Claude Code agents no longer get your personal `CLAUDE.md`, hooks or allowed commands. Put what they need in
+  the project.
+- A Gate that takes longer than 30 minutes is rejected. Raise `verify_timeout` if yours does.
+- A `conventions_file` that cannot be read now stops `aoa run`.
+
 ### Added
 
 - **`aoa do "task" "task"`: work in any git repository, with nothing to set up.** Each task gets its own
@@ -582,6 +598,7 @@ Docker sandboxing for the Gate, GitHub Actions integration, and a TLA+ model of 
 
 **Its release notes claim a SWE-bench result that this project cannot support.** See the 0.2.0 entry.
 
+[0.6.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.2.0...v0.3.0
