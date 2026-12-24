@@ -15,7 +15,7 @@ import (
 // was pointed at a local server that answered with that failure (or at a closed
 // port), shortened to the fields that matter. Both exit 1 every time.
 const (
-	claudeLimit = `{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"result":"You've hit your 5-hour limit · resets 6:10am (Asia/Calcutta)"}`
+	claudeLimit = `{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"result":"You've hit your 5-hour limit · resets 6:10am (Europe/Paris)"}`
 	claudeAuth  = `{"type":"result","subtype":"success","is_error":true,"api_error_status":401,"result":"Not logged in · Please run /login"}`
 	claudeOver  = `{"type":"result","subtype":"success","is_error":true,"api_error_status":529,"result":"API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:18474)."}`
 	claudeDead  = `{"type":"result","subtype":"success","is_error":true,"api_error":"connection_failed","result":"API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"}`
@@ -72,13 +72,13 @@ func TestClassifyKnowsWhatTheHarnessesSay(t *testing.T) {
 		// the first, and has only to try again.
 		"codex renewed by another": {codexStart + `{"type":"turn.failed","error":{"message":"Account credentials changed during refresh."}}`, "", api.InterruptOutage},
 		"codex sign-in expired":    {codexStart + `{"type":"turn.failed","error":{"message":"Your access token could not be refreshed because your refresh token has expired. Please log out and sign in again."}}`, "", api.InterruptSignedOut},
-		"claude weekly":            {`{"type":"result","is_error":true,"result":"You've hit your Fable limit · resets Nov 17 at 11:30pm (Asia/Calcutta)"}`, "", api.InterruptLimit},
+		"claude weekly":            {`{"type":"result","is_error":true,"result":"You've hit your Fable limit · resets Nov 17 at 11:30pm (Europe/Paris)"}`, "", api.InterruptLimit},
 
 		"claude hit its own budget": {`{"type":"result","subtype":"error_max_budget_usd","is_error":true,"result":"Budget limit reached ($5)"}`, "", ""},
 		"claude ran out of turns":   {`{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}`, "", ""},
 		"a crash":                   {"", "panic: runtime error: index out of range", ""},
 		"nothing":                   {"", "", ""},
-		// From a live run: one of the user's MCP servers was not signed in, and codex was.
+		// An MCP server that is not signed in says nothing about codex.
 		"codex, an mcp server signed out": {codexStart, codexMCP, ""},
 		"claude, an mcp server is down":   {"", "Error: MCP server \"docs\" connection failed: ECONNREFUSED", ""},
 		"codex needs an mcp server":       {codexStart + `{"type":"turn.failed","error":{"message":"required MCP servers failed to initialize: docs: authentication required"}}`, "", ""},
@@ -137,22 +137,22 @@ func TestAHarnessLeftWaitingForTheNetwork(t *testing.T) {
 }
 
 func TestResetTime(t *testing.T) {
-	india, err := time.LoadLocation("Asia/Calcutta")
+	paris, err := time.LoadLocation("Europe/Paris")
 	require.NoError(t, err)
-	now := time.Date(2026, 12, 24, 5, 0, 0, 0, india)
+	now := time.Date(2026, 12, 24, 5, 0, 0, 0, paris)
 	local := time.Local
 	t.Cleanup(func() { time.Local = local })
-	time.Local = india
+	time.Local = paris
 	for text, want := range map[string]time.Time{
-		"resets 7:40am (Asia/Calcutta)":                 time.Date(2026, 12, 24, 7, 40, 0, 0, india),
-		"resets 5am (Asia/Calcutta)":                    time.Date(2026, 12, 25, 5, 0, 0, 0, india),
-		"resets 12am (Asia/Calcutta)":                   time.Date(2026, 12, 25, 0, 0, 0, 0, india),
+		"resets 7:40am (Europe/Paris)":                  time.Date(2026, 12, 24, 7, 40, 0, 0, paris),
+		"resets 5am (Europe/Paris)":                     time.Date(2026, 12, 25, 5, 0, 0, 0, paris),
+		"resets 12am (Europe/Paris)":                    time.Date(2026, 12, 25, 0, 0, 0, 0, paris),
 		"resets 12pm (UTC)":                             time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC),
-		"resets Dec 26 at 11:30pm (Asia/Calcutta)":      time.Date(2026, 12, 26, 23, 30, 0, 0, india),
-		"resets Jan 2 at 9am (Asia/Calcutta)":           time.Date(2027, 1, 2, 9, 0, 0, 0, india),
-		"more credits or try again at 6:10 AM.":         time.Date(2026, 12, 24, 6, 10, 0, 0, india),
-		"or try again at Dec 26th, 2026 3:05 PM.":       time.Date(2026, 12, 26, 15, 5, 0, 0, india),
-		"resets 9am (Nowhere/Known)":                    time.Date(2026, 12, 24, 9, 0, 0, 0, india),
+		"resets Dec 26 at 11:30pm (Europe/Paris)":       time.Date(2026, 12, 26, 23, 30, 0, 0, paris),
+		"resets Jan 2 at 9am (Europe/Paris)":            time.Date(2027, 1, 2, 9, 0, 0, 0, paris),
+		"more credits or try again at 6:10 AM.":         time.Date(2026, 12, 24, 6, 10, 0, 0, paris),
+		"or try again at Dec 26th, 2026 3:05 PM.":       time.Date(2026, 12, 26, 15, 5, 0, 0, paris),
+		"resets 9am (Nowhere/Known)":                    time.Date(2026, 12, 24, 9, 0, 0, 0, paris),
 		"try again in a moment":                         {},
 		"resets 25:99pm":                                {},
 		"You've hit your usage limit. Try again later.": {},

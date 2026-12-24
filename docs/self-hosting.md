@@ -99,7 +99,7 @@ the issue with the PR link and what it cost, and the label removed. Retrying tak
 
 ## What this costs
 
-From the maintainer's own runs, each a single attempt on a subscription:
+Three runs, each a single attempt:
 
 | Issue | Tokens | Cost as the harness reported it |
 |---|---:|---:|

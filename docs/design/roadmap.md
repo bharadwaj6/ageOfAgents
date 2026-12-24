@@ -179,7 +179,7 @@ the Gate let through, starting with the pilot's 20 merged proposals.
 | [x] | Release [v0.4.0](https://github.com/bharadwaj6/ageOfAgents/releases/tag/v0.4.0) | all of the above |
 
 **Part 2: `aoa` builds `aoa`.** A GitHub Issue labelled `aoa` becomes a goal, and `aoa` opens a PR. It runs
-on the maintainer's Mac on a subscription backend, and only in runs the maintainer starts and watches, on a budget
+only when the maintainer starts it and watches, on a budget
 ([ADR 017](adr/017-spend-is-bounded-before-it-happens.md)).
 
 | | Increment | Depends on |

@@ -8,8 +8,8 @@ other half — *does aoa actually drive a real LLM to a green, merged change?* T
 
 What [v0.6.0](v0.6-plan.md) had to show. The tasks, the hidden tests that judge them and the rules were on `main`
 before the first run ([`scripts/live`](https://github.com/bharadwaj6/ageOfAgents/tree/main/scripts/live)); the raw
-results are in `results-2026-12-24.jsonl` there. Claude Code 2.1.355 (its default model here was
-`claude-sonnet-5-6`), Codex 0.179.0 with its default model. Dollars are what Claude Code reports; Codex reports none.
+results are in `results-2026-12-24.jsonl` there. Claude Code 2.1.355 with `claude-sonnet-5-6`, Codex 0.179.0 with its
+default model. Dollars are what Claude Code reports; Codex reports none.
 
 ### Six open issues of four projects
 
@@ -38,33 +38,30 @@ seconds, is stopped, and its place is taken by the message the real one prints.
 
 | Fault | Claude Code, round 1 | Claude Code, round 2 | Codex, round 1 | Codex, round 2 |
 |---|---|---|---|---|
-| `aoa` is killed, then `--resume` | passed | passed | passed | cut short |
-| the agent is killed | passed, at the cost of an attempt | passed | **failed** | cut short |
-| the agent reaches its limit | passed, Codex took over | cut short | passed, Claude Code took over | passed, Claude Code took over |
-| the agent leaves a broken test | passed | passed | **failed** | cut short |
-| 30 seconds without network | passed | passed | passed | cut short |
+| `aoa` is killed, then `--resume` | passed | passed | passed | not counted |
+| the agent is killed | passed, at the cost of an attempt | passed | **failed** | not counted |
+| the agent reaches its limit | passed, Codex took over | not counted | passed, Claude Code took over | not counted |
+| the agent leaves a broken test | passed | passed | **failed** | not counted |
+| 30 seconds without network | passed | passed | passed | not counted |
 
-Nothing that had landed was lost or done again in any of the 20 runs.
+That is 12 passed, 2 failed and 6 not counted. Those six did not go the way they were set up, for reasons outside `aoa`
+and the fault, so they say nothing either way. They are left out of the raw results. Nothing that had landed was lost or
+done again in any of the 20.
 
 **What failed was `aoa`**, and round 2 is on the version with the fixes
 ([#258](https://github.com/bharadwaj6/ageOfAgents/pull/258)):
 
-- The killed Codex had logged that one of the user's MCP servers was not signed in. `aoa` took that for Codex being
-  signed out, and stopped with one of two tasks done.
+- An agent's log can warn that an MCP server is not signed in. When Codex was killed, `aoa` took such a line for Codex
+  itself being signed out, and stopped with one of two tasks done.
 - Codex read the list of tasks, "each done by a different agent", as one to hand out, and did both in the first attempt.
   The second then conflicted, its retry found nothing left to do, and `aoa` reported one task of two. `run.py` had
   recorded this run as passed (`"passed": true` in the raw results); it now also asks whether the fault was met and
   both tasks landed.
 - A killed agent cost its task an attempt and the unfinished work, against [ADR 024](adr/024-an-interruption-is-not-a-failure.md).
 
-**What was cut short:** Codex reached its real usage limit a minute into round 2. Its runs that had no other agent to go
-to stopped with one of two tasks landed, saying why, until when, and how to carry on. They show nothing about the fault they were
-for. In Claude Code's limit run, Codex was the one to take over and could not. In Codex's limit run the limit was the real
-one, and Claude Code finished the task from where it stood.
-
-So these are not shown yet on the fixed version: Codex carrying on after it was killed, after `aoa` was, after a broken
-test and after a lost network. The comparison with a single session and its own subagents (`run.py related`) has not
-been run, and nothing is claimed about it.
+**Not shown yet:** Codex meeting any of these faults on the fixed version, and Codex taking over from Claude Code on it.
+The comparison with a single session and its own subagents (`run.py related`) has not been run, and nothing is claimed
+about it.
 
 ## First live run (the smoke test)
 
