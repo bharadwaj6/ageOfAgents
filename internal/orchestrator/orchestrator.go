@@ -407,11 +407,15 @@ func (o *Orchestrator) ReconcileOnce(ctx context.Context) error {
 			depth:    t.Depth,
 			attempt:  t.Attempts + 1, // this dispatch is the next attempt
 			lastFail: t.LastFailOutput,
+			noResult: t.AgentErrored,
 			depCtx:   dependencyContext(s, t),
 			agent:    o.pickAgent(s, t, now),
 		}
 		if o.opt.BestOfN == 1 { // several workers on one ticket cannot share a worktree
 			job.checkout, job.unfinished = t.Checkout, unfinishedBecause[t.Interrupted]
+		}
+		if job.agent != nil && job.agent.Name() == t.Agent {
+			job.deaths = t.AgentDeaths
 		}
 		o.workers.Add(1)
 		o.markDispatching(job.ticketID, 1)
@@ -549,6 +553,8 @@ type dispatchJob struct {
 	depth    int
 	attempt  int
 	lastFail string // verifier output from the prior attempt; empty on the first try
+	noResult bool   // the prior attempt ended with nothing to verify; lastFail says why
+	deaths   int    // times in a row that agent was killed while it worked on this
 	depCtx   string // summaries of merged dependencies (blackboard read, ADR 006)
 	agent    agent.Backend
 	// checkout is the worktree of the interrupted attempt this one carries on
@@ -741,6 +747,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		Conventions: o.opt.Conventions,
 		Attempt:     j.attempt,
 		LastFailure: j.lastFail,
+		NoResult:    j.noResult,
 		DepContext:  j.depCtx,
 		Env:         []string{"GIT_CONFIG_GLOBAL=" + noPush},
 		Checks:      o.checks(),
@@ -815,7 +822,11 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		return
 	}
 	if !changed {
-		o.failAttempt(ctx, j, worker, "agent produced no changes", spent)
+		reason := "agent produced no changes"
+		if said := lastWords(res.Trace); said != "" {
+			reason += "\nIt said: " + said // often why: it is done already, or cannot be
+		}
+		o.failAttempt(ctx, j, worker, reason, spent)
 		return
 	}
 
@@ -827,6 +838,16 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	}); err != nil {
 		o.recordDispatchErr(fmt.Errorf("propose %s (diff is on branch %s): %w", j.ticketID, wt.Branch, err))
 	}
+}
+
+// lastWords is the end of what an agent said, where the outcome is.
+func lastWords(trace string) string {
+	const most = 600
+	trace = strings.TrimSpace(trace)
+	if len(trace) <= most {
+		return trace
+	}
+	return "…" + strings.ToValidUTF8(trace[len(trace)-most:], "")
 }
 
 // subjectMax is the Conventional Commits subject ceiling this project holds

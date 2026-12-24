@@ -18,7 +18,8 @@ All notable changes to this project are documented here. The format follows
 - **A usage limit, an outage or a crash no longer costs a task anything.** When Claude Code reaches its limit
   half way, Codex carries on in the same directory with what was done, and the other way round. With every
   agent at its limit, `aoa` waits for the first to come back. After a crash or Ctrl-C the next run stops any
-  agent that was left running and carries on from the unfinished work. None of these uses up an attempt;
+  agent that was left running and carries on from the unfinished work. An agent whose process is killed carries
+  on as well. None of these uses up an attempt;
   they are recorded as `WorkInterrupted`. `status --json` reports the `agent` of every task and, in
   `agents_held`, who cannot be used and until when.
   ([ADR 024](docs/design/adr/024-an-interruption-is-not-a-failure.md))

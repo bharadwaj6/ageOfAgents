@@ -15,6 +15,9 @@ func Group(cmd *exec.Cmd) { cmd.WaitDelay = WaitDelay }
 // Lead does nothing on Windows.
 func Lead(*exec.Cmd) {}
 
+// KillGroup does nothing on Windows, where no process is known to die of a signal.
+func KillGroup(int) error { return nil }
+
 // Started returns "": a process is not looked for again on Windows.
 func Started(int) string { return "" }
 

@@ -19,6 +19,7 @@ type Task struct {
 	Conventions string // project Conventions, injected as shared coding rules
 	Attempt     int    // 1-based attempt number; >1 means a prior attempt failed the Gate
 	LastFailure string // verifier output from the prior attempt, empty on the first try
+	NoResult    bool   // the prior attempt ended with nothing to verify, and LastFailure says why
 	DepContext  string // summaries of already-merged dependencies, read from the Shared Log (ADR 006)
 	// Unfinished says why the attempt before this one stopped part way, when what
 	// it had done is still in Worktree, uncommitted, to be carried on from.

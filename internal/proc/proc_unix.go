@@ -40,6 +40,15 @@ func Group(cmd *exec.Cmd) {
 // Lead makes cmd the leader of a process group of its own.
 func Lead(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
+// KillGroup kills what is left of the process group that pid led, once pid itself
+// has ended. Nothing left is not an error.
+func KillGroup(pid int) error {
+	if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("kill process group %d: %w", pid, err)
+	}
+	return nil
+}
+
 // Started returns when the process pid started, as the system prints it, or ""
 // when there is no such process. Together with the pid it names one process for
 // good, where a pid alone is soon given to another.

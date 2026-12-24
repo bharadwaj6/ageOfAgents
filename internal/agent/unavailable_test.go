@@ -41,6 +41,11 @@ const (
 `
 )
 
+const codexMCP = `Reading additional input from stdin. Close stdin to start the turn.
+2026-12-24T12:04:02.413939Z  WARN codex_mcp_startup: MCP server unavailable server_name="docs" reason="authentication required; sign in to the MCP server"
+2026-12-24T12:11:55.013850Z ERROR rmcp::transport::worker: worker quit with fatal: Transport channel closed, when AuthRequired(connection closed)
+`
+
 // runWith is a CLI Run whose harness printed out and errOut and exited with err.
 func runWith(ctx context.Context, out, errOut string, err error) error {
 	c := NewCLI("x", "x", nil)
@@ -73,6 +78,13 @@ func TestClassifyKnowsWhatTheHarnessesSay(t *testing.T) {
 		"claude ran out of turns":   {`{"type":"result","subtype":"error_max_turns","is_error":true,"result":""}`, "", ""},
 		"a crash":                   {"", "panic: runtime error: index out of range", ""},
 		"nothing":                   {"", "", ""},
+		// From a live run: one of the user's MCP servers was not signed in, and codex was.
+		"codex, an mcp server signed out": {codexStart, codexMCP, ""},
+		"claude, an mcp server is down":   {"", "Error: MCP server \"docs\" connection failed: ECONNREFUSED", ""},
+		"codex needs an mcp server":       {codexStart + `{"type":"turn.failed","error":{"message":"required MCP servers failed to initialize: docs: authentication required"}}`, "", ""},
+		"a warning it survived":           {codexStart, "2026-12-24T12:04:02.413939Z  WARN codex_core::client: stream disconnected, retrying", ""},
+		"an error in its log":             {codexStart, codexMCP + codexDeadErr, api.InterruptOutage},
+		"its own words at the end":        {codexStart + `{"type":"item.completed","item":{"type":"agent_message","text":"Not logged in is what the page shows now; rate limit tests pass."}}`, "", ""},
 		"work about limits": {codexStart + `{"type":"item.completed","item":{"type":"agent_message","text":"Added the usage limit check; rate limit tests pass."}}
 {"type":"turn.failed","error":{"message":"context window exceeded"}}`, "", ""},
 	} {
@@ -88,6 +100,12 @@ func TestClassifyKnowsWhatTheHarnessesSay(t *testing.T) {
 			require.Equal(t, c.want, u.Kind)
 		})
 	}
+}
+
+// Why an agent was killed is told without what it had logged about other things.
+func TestAKilledAgentIsReportedWithoutItsLog(t *testing.T) {
+	_, cause, _ := failureDetail(codexStart, codexMCP+"panic: out of memory\n")
+	require.Equal(t, "Reading additional input from stdin. Close stdin to start the turn.\npanic: out of memory", cause)
 }
 
 // is_error is a failure even when the exit status is not.

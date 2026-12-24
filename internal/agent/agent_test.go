@@ -107,6 +107,38 @@ func TestBuildPromptIncludesPriorFailure(t *testing.T) {
 	}
 }
 
+// An agent does its own task and leaves the others to those who have them.
+func TestBuildPromptKeepsAnAgentToItsOwnTask(t *testing.T) {
+	list := "2 separate tasks, each done by a different agent:\n1. add a\n2. add b"
+	p := BuildPrompt(Task{Title: "add a", Goal: list})
+	for _, want := range []string{list, "do only your own task", "do not start agents for the others", "Task: add a"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt missing %q:\n%s", want, p)
+		}
+	}
+	if strings.Index(p, "do only your own task") > strings.Index(p, list) {
+		t.Errorf("the list comes before what it is:\n%s", p)
+	}
+	for _, title := range []string{"add a", "Implement: add a"} {
+		if p := BuildPrompt(Task{Title: title, Goal: "add a"}); strings.Contains(p, "Other agents") {
+			t.Errorf("there are no other agents for the only task:\n%s", p)
+		}
+	}
+}
+
+// An attempt that was never verified is not said to have failed verification.
+func TestBuildPromptSaysWhenThereWasNoResult(t *testing.T) {
+	p := BuildPrompt(Task{Title: "T", Attempt: 2, LastFailure: "agent: timed out after 30m0s", NoResult: true})
+	for _, want := range []string{"attempt 2", "without a change to verify", "timed out after 30m0s"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("retry prompt missing %q:\n%s", want, p)
+		}
+	}
+	if strings.Contains(p, "Gate") {
+		t.Errorf("the prompt blames the Gate:\n%s", p)
+	}
+}
+
 func TestBuildPromptIncludesDependencyContext(t *testing.T) {
 	p := BuildPrompt(Task{Title: "T", DepContext: "- define shared User type (commit abc123)\n"})
 	for _, want := range []string{"Completed dependencies", "define shared User type"} {
