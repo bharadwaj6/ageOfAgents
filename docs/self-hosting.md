@@ -15,15 +15,15 @@ lose every day ([ADR 017](design/adr/017-spend-is-bounded-before-it-happens.md))
 In PR mode the repository is left checked out at a Goal branch, so give aoa its own clone:
 
 ```bash
-mkdir -p ~/aoa-dogfood/{bin,logs}
-gh repo clone you/your-repo ~/aoa-dogfood/repo
+mkdir -p ~/aoa-self/{bin,logs}
+gh repo clone you/your-repo ~/aoa-self/repo
 ```
 
 Add a `pre-push` hook to that clone. The agent's worktrees share it, so it binds the agent too:
 
 ```sh
 #!/bin/sh
-# ~/aoa-dogfood/repo/.git/hooks/pre-push — only aoa/<goal> branches may leave this clone.
+# ~/aoa-self/repo/.git/hooks/pre-push — only aoa/<goal> branches may leave this clone.
 while read -r _ _ remote_ref _; do
   case "$remote_ref" in refs/heads/aoa/*) ;; *) echo "refusing $remote_ref" >&2; exit 1 ;; esac
 done
@@ -35,8 +35,8 @@ will fail.
 ## 2. Pin the binary and the script
 
 ```bash
-GOBIN=~/aoa-dogfood/bin go install github.com/bharadwaj6/ageOfAgents/cmd/aoa@v0.6.0
-cp examples/github-issues/aoa-github.sh ~/aoa-dogfood/bin/
+GOBIN=~/aoa-self/bin go install github.com/bharadwaj6/ageOfAgents/cmd/aoa@v0.6.0
+cp examples/github-issues/aoa-github.sh ~/aoa-self/bin/
 ```
 
 Pinning outside the clone means a change aoa proposes only affects aoa after you merge it and reinstall.
@@ -44,10 +44,10 @@ Pinning outside the clone means a change aoa proposes only affects aoa after you
 ## 3. The workspace
 
 ```bash
-~/aoa-dogfood/bin/aoa init --path ~/aoa-dogfood/ws --adopt ~/aoa-dogfood/repo
+~/aoa-self/bin/aoa init --path ~/aoa-self/ws --adopt ~/aoa-self/repo
 ```
 
-Then in `~/aoa-dogfood/ws/aoa.toml`:
+Then in `~/aoa-self/ws/aoa.toml`:
 
 ```toml
 backend      = "claudecode"
@@ -72,13 +72,13 @@ args = ["--permission-mode", "acceptEdits", "--output-format", "json", "--settin
         "--max-budget-usd", "2", "--allowedTools", "Bash(go build:*)", "Bash(go test:*)", "-p"]
 ```
 
-Check it with `aoa doctor --path ~/aoa-dogfood/ws`.
+Check it with `aoa doctor --path ~/aoa-self/ws`.
 
 ## 4. Run a cycle
 
 ```bash
-export AOA_WS=~/aoa-dogfood/ws AOA_GH_REPO=you/your-repo AOA_GH_ALLOW=you
-AOA_RUN_MAX_USD=3 ~/aoa-dogfood/bin/aoa-github.sh cycle
+export AOA_WS=~/aoa-self/ws AOA_GH_REPO=you/your-repo AOA_GH_ALLOW=you
+AOA_RUN_MAX_USD=3 ~/aoa-self/bin/aoa-github.sh cycle
 ```
 
 Label one issue `aoa` and watch the first one through. GitHub's issue search lags a few seconds behind a

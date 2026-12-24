@@ -22,23 +22,28 @@
 
 </div>
 
-<!-- To be replaced by a recording of a real run in which Claude Code hits its limit and Codex carries on:
-     scripts/live/run.py fault --agent claude --fault limit -->
-
 ```console
 $ aoa do "add YesNo: func YesNo(b bool) string" "add OnOff: func OnOff(b bool) string"
 2 tasks · Claude Code, with Codex to take over if it fails or hits a limit
+from 4e6188f Start
 checking that `go build ./... && go test ./...` passes before any change ... yes
 
-  ▸ 1 add YesNo: func YesNo(b bool) string
+stops starting work at $10.00 or 20M tokens (--max-usd)
   ▸ 2 add OnOff: func OnOff(b bool) string
-  ⏸ 2 Claude Code reached its usage limit, next try at 08:41
+  ▸ 1 add YesNo: func YesNo(b bool) string
+  ⏸ 2 Claude Code reached its usage limit, next try at 23:55
   ▸ 2 Codex carries on with the unfinished work
-  ✓ 1 landed in 7s ($0.10)
-  ✓ 2 landed in 13s
+  ✓ 1 landed in 6s ($0.10)
+  ✓ 2 landed in 9s
 
-2 of 2 tasks landed on aoa/g-86e5de21
+2 of 2 tasks landed on aoa/g-7fdc9763 (10s, $0.10)
+
+  see it    git diff HEAD...aoa/g-7fdc9763
+  take it   git merge aoa/g-7fdc9763
 ```
+
+<sub>What `aoa` prints, here with stand-ins for the two agents.
+<a href="https://bharadwaj6.github.io/ageOfAgents/design/live_eval/">What the real ones did</a>, with what went wrong.</sub>
 
 ## Install
 
@@ -79,6 +84,9 @@ Without tests it still works, and says of every task that nothing has checked it
 | An agent breaks the build | It gets another try, knowing what failed. Then the other agent gets one |
 | Your laptop dies | `aoa do --resume` carries on from what was done |
 | A task cannot be done | The others land. `aoa status` shows why it failed and where its work is |
+
+Before this release, limits, crashes, broken tests and a lost network were tried on real agents:
+[what held, what broke and what is still to be shown](https://bharadwaj6.github.io/ageOfAgents/design/live_eval/).
 
 ## From the agent you already use
 
