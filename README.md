@@ -1,147 +1,126 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.svg" />
-    <img src="docs/assets/readme/logo-light.svg" alt="Age of Agents (aoa): an orchestra of coding agents" width="520" />
+    <img src="docs/assets/readme/logo-light.svg" alt="Age of Agents (aoa): coding tasks in, a tested branch out" width="520" />
   </picture>
 </p>
 
 <p align="center">
-  <b>Give your agent a list of coding tasks, and <code>aoa</code> finishes them, even when an agent crashes, breaks the build or hits its usage limit.</b>
+  <b>Give your agent a list of coding tasks. <code>aoa</code> finishes them,<br />
+  even when an agent crashes, breaks the build or hits its usage limit.</b>
 </p>
 
 <div align="center">
 
 [![CI](https://github.com/bharadwaj6/ageOfAgents/actions/workflows/ci.yml/badge.svg)](https://github.com/bharadwaj6/ageOfAgents/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/bharadwaj6/ageOfAgents?sort=semver)](https://github.com/bharadwaj6/ageOfAgents/releases)
-[![Docs](https://img.shields.io/badge/docs-bharadwaj6.github.io-blue.svg)](https://bharadwaj6.github.io/ageOfAgents/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**[Install](#install)** · **[Use it](#use-it)** · **[When things go wrong](#when-things-go-wrong)** ·
+**[From your agent](#from-the-agent-you-already-use)** · **[Safety](#what-it-may-do-and-spend)** ·
+**[Docs](https://bharadwaj6.github.io/ageOfAgents/)**
 
 </div>
 
-<!-- Recording: a real `aoa do` run in which Claude Code hits its usage limit and Codex carries on.
-     Made with `scripts/live/run.py fault --agent claude --fault limit`. Goes here once recorded. -->
+<!-- To be replaced by a recording of a real run in which Claude Code hits its limit and Codex carries on:
+     scripts/live/run.py fault --agent claude --fault limit -->
 
 ```console
-$ aoa do "add a --json flag to list" "fix the leap-year date parser" "make the upload test deterministic"
-3 tasks · Claude Code, with Codex to take over if it fails or hits a limit
-from 4f2a91c fix: trim trailing slash in config paths
+$ aoa do "add YesNo: func YesNo(b bool) string" "add OnOff: func OnOff(b bool) string"
+2 tasks · Claude Code, with Codex to take over if it fails or hits a limit
 checking that `go build ./... && go test ./...` passes before any change ... yes
 
-stops starting work at $15.00 or 30M tokens (--max-usd)
-  ▸ 1 add a --json flag to list
-  ▸ 2 fix the leap-year date parser
-  ▸ 3 make the upload test deterministic
-  ✓ 2 landed in 3m12s ($0.41)
-  ↻ 3 check failed: go test ./... — trying again
-  ✓ 3 landed in 6m04s ($0.77)
-  ⏸ 1 Claude Code reached its usage limit, next try at 18:40
-  ▸ 1 Codex carries on with the unfinished work
-  ✓ 1 landed in 11m30s
+  ▸ 1 add YesNo: func YesNo(b bool) string
+  ▸ 2 add OnOff: func OnOff(b bool) string
+  ⏸ 2 Claude Code reached its usage limit, next try at 08:41
+  ▸ 2 Codex carries on with the unfinished work
+  ✓ 1 landed in 7s ($0.10)
+  ✓ 2 landed in 13s
 
-3 of 3 tasks landed on aoa/g-7c1e05d2 (11m30s)
-
-  see it    git diff HEAD...aoa/g-7c1e05d2
-  take it   git merge aoa/g-7c1e05d2
+2 of 2 tasks landed on aoa/g-86e5de21
 ```
 
-*An example of what a run prints, not a recording of one.*
-
-Run it in any git repository, with nothing to set up first. Each task gets its own agent in its own git
-worktree. It finds your tests from the project's files and runs them before any agent starts. A task
-lands on the new branch only if your tests pass with it **and** with everything that landed before it. Your
-checkout, your branch and your uncommitted changes are never touched, and nothing is pushed.
-
 ## Install
+
+On macOS and Linux:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bharadwaj6/ageOfAgents/main/scripts/install.sh | sh
 ```
 
-macOS and Linux, amd64 and arm64. On Windows, or with Go 1.26.4+: `go install github.com/bharadwaj6/ageOfAgents/cmd/aoa@latest`.
-You need [Claude Code](https://bharadwaj6.github.io/ageOfAgents/harnesses/claude-code/) or
-[Codex](https://bharadwaj6.github.io/ageOfAgents/harnesses/codex/) signed in. With both, the second takes over when the first can't go on.
+or, with Go, also on Windows: `go install github.com/bharadwaj6/ageOfAgents/cmd/aoa@latest`.
 
-## When something goes wrong
+You also need git, and [Claude Code](https://bharadwaj6.github.io/ageOfAgents/harnesses/claude-code/) or
+[Codex](https://bharadwaj6.github.io/ageOfAgents/harnesses/codex/), signed in. `aoa` runs the agents you already pay
+for, and uses both if you have both. It is one program, with no service, database or account of its own.
 
-Only a wrong change uses up one of a task's attempts. Everything else is an interruption, and the work carries on.
+## Use it
 
-| What happens | What `aoa do` does |
-|---|---|
-| an agent hits its usage limit | the other agent carries on with the unfinished work, in the same directory |
-| every agent is at its limit | waits for the first one back if that is within six hours; otherwise stops and says when |
-| the network or the model's service fails | the other agent carries on; with none, retries with backoff |
-| the tests fail | the agent tries once more, knowing why; then the other agent gets one try |
-| you press Ctrl-C, or the machine dies | nothing is lost: `aoa do --resume` carries on from what was done |
-
-Each run's state is replayed from an append-only log in `.aoa/runs/`, which is why a killed run resumes. The
-design is in [ADR 024](https://bharadwaj6.github.io/ageOfAgents/design/adr/024-an-interruption-is-not-a-failure/).
-
-## Work that is already done: `aoa combine`
-
-Claude Code's own subagents, or your other sessions, each leave a branch. Nothing has shown that the
-branches work together.
+In any git repository, with nothing to set up:
 
 ```bash
-aoa combine feat/search feat/export feat/rename
+aoa do "add a --json flag to list" "fix the date parser for leap years"
 ```
 
-`aoa combine` merges them in a throwaway copy and runs your tests. It keeps what works on `aoa/combined-<id>` and
-names each branch it left out: one that **conflicts**, one that **fails alone**, or one that **passes alone and
-fails together**. No agent runs.
+- **Each task gets its own agent and its own copy of the code.** Your files and your branch are not touched.
+- **A finished task is added to one new branch only if your tests pass** with it and with everything added before it.
+  Two changes that each work alone and break together do not both get in.
+- **You look at the branch and merge it.** Nothing is pushed.
 
-## From your agent
+`aoa` finds the test command of Go, Rust, Node and Python projects and of Makefiles, and `--check "..."` names another.
+Without tests it still works, and says of every task that nothing has checked it.
 
-Ask the agent you already talk to, and it runs `aoa` for you in the background:
+## When things go wrong
+
+| What happens | What `aoa` does |
+|---|---|
+| An agent hits its usage limit | The other agent carries on with the half-done work. With none left, `aoa` waits, if the first is back within six hours |
+| The network or the model is down | It tries again, or hands over to the other agent |
+| An agent breaks the build | It gets another try, knowing what failed. Then the other agent gets one |
+| Your laptop dies | `aoa do --resume` carries on from what was done |
+| A task cannot be done | The others land. `aoa status` shows why it failed and where its work is |
+
+## From the agent you already use
+
+Install the plug-in, and ask for work the way you do now: *"use aoa to add rate limiting, fix the flaky upload test and
+move the settings page to TypeScript"*. Your agent starts it in the background and tells you what came back.
 
 ```bash
 claude plugin marketplace add bharadwaj6/ageOfAgents && claude plugin install aoa@age-of-agents
+codex plugin marketplace add bharadwaj6/ageOfAgents && codex plugin add aoa@age-of-agents
 ```
 
-Codex has the same plug-in. See [Use it from your agent](https://bharadwaj6.github.io/ageOfAgents/plugin/).
+**Branches from agents you ran yourself?** `aoa combine feat/search feat/export feat/rename` tests them together, gives
+you one branch with those that work, and says which one breaks and why.
 
-## Safe by default
+**Building something on top?** Every command speaks JSON, and there is a longer-lived mode that takes work from an
+issue tracker and delivers pull requests: [drive it from another system](https://bharadwaj6.github.io/ageOfAgents/backend/).
 
-- **A spending cap is always on**: $5 per open task, or 2M tokens per dollar for agents that report no cost.
-- **Agents are kept to the project's instructions, not your personal ones.** Claude Code is not given yours; Codex
-  can only be told to ignore them.
-- **`git push` fails for agents.** That stops an accident, not an agent set on getting around it.
-- **Your tests get 30 minutes per change by default** (`verify_timeout`), so a hanging test cannot hang the run.
+## What it may do, and spend
 
-> [!WARNING]
-> **`aoa` does not confine the agent.** It runs as you, with your files, credentials and network. The worktree
-> is a working directory, not a boundary. Claude Code runs unsandboxed; Codex brings a sandbox of its own, which
-> `aoa` does not verify. Run agents where you would run untrusted code. See [Security](https://bharadwaj6.github.io/ageOfAgents/security/) and [`SECURITY.md`](SECURITY.md).
+- **It stops at $5 for each task**, or the same in tokens. `--max-usd` changes that.
+- **The agents run as you.** They can read your files and reach the network. Codex runs in its own sandbox. Claude Code
+  does not. Use `aoa` where you would run the agent yourself, and read [Security](SECURITY.md) first.
+- **They cannot push by accident**, and they work from the project's instructions, not your personal ones. Claude Code
+  is not given yours; Codex can only be told to ignore them.
 
-## Beyond one command
+## Do you need it?
 
-`aoa do` runs on a Scheduler you can drive directly: `aoa goal` and `aoa run` on a configured workspace, with
-budgets per day, one pull request per goal, and a JSON contract for task boards, bots and CI.
-The [CLI reference](https://bharadwaj6.github.io/ageOfAgents/cli/) and [Drive it from another system](https://bharadwaj6.github.io/ageOfAgents/backend/)
-cover that. Other harnesses (Cursor, Grok, Gemini, native APIs, any CLI) are in
-[Harnesses](https://bharadwaj6.github.io/ageOfAgents/harnesses/).
+For one change that you are watching, no: tell your agent to run the tests. Claude Code can also run several agents by
+itself. `aoa` is for the list you want to walk away from. A program, not a model, keeps count, runs the tests and
+decides what gets in, so the answer to "is it done?" does not come from the agent that did it.
 
-## Honest limits
+It does not make a model better, and it is only as good a judge as your tests are. What has been measured so far, with
+the results that did not go our way, and the full list of limits: [why aoa, and the
+evidence](https://bharadwaj6.github.io/ageOfAgents/why/).
 
-- **Your tests are the only judge.** A weak suite lets a bad change land. When no test command is found, tasks
-  still land and every line says **unchecked**.
-- **`aoa` doesn't make a model smarter.** The harness sets the level of the work.
-- **Whether the Gate changes outcomes at scale is not established.** The pre-registered pilot rejected 0 of
-  20 proposals. [Why aoa, and the evidence](https://bharadwaj6.github.io/ageOfAgents/why/) has every number
-  and its denominator.
-- **Budgets can overshoot by one attempt per agent.** Attempts already running finish.
+## More
 
-More of them, and what `aoa` refuses to do: [Limits](https://bharadwaj6.github.io/ageOfAgents/why/#honest-limits).
-
-## Docs and contributing
-
-**[bharadwaj6.github.io/ageOfAgents](https://bharadwaj6.github.io/ageOfAgents/)**: [Get started](https://bharadwaj6.github.io/ageOfAgents/getting-started/) ·
-[CLI](https://bharadwaj6.github.io/ageOfAgents/cli/) · [Configuration](https://bharadwaj6.github.io/ageOfAgents/config-reference/) ·
-[Architecture](https://bharadwaj6.github.io/ageOfAgents/design/architecture/) · [Decision records](https://bharadwaj6.github.io/ageOfAgents/design/adr/) ·
-[Changelog](CHANGELOG.md)
-
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md), and [`AGENTS.md`](AGENTS.md) for the rules the design won't bend on.
-`make check` runs the hermetic suite, with no API keys needed.
-
-The Gate's rule is Graydon Hoare's [not-rocket-science rule](https://graydon2.dreamwidth.org/1597.html):
-*automatically maintain a repository of code that always passes all the tests*. `aoa` applies it to agents
-that are faster, cheaper, more numerous and considerably more confident than they have earned. MIT licensed.
+[Get started](https://bharadwaj6.github.io/ageOfAgents/getting-started/) ·
+[Commands](https://bharadwaj6.github.io/ageOfAgents/cli/) ·
+[Settings](https://bharadwaj6.github.io/ageOfAgents/config-reference/) ·
+[Other agents](https://bharadwaj6.github.io/ageOfAgents/harnesses/) ·
+[How it works](https://bharadwaj6.github.io/ageOfAgents/design/architecture/) ·
+[Decisions](https://bharadwaj6.github.io/ageOfAgents/design/adr/) ·
+[Changelog](CHANGELOG.md) ·
+[Contributing](CONTRIBUTING.md)

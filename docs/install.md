@@ -1,6 +1,6 @@
 # Install
 
-You need `git`. Nothing else — the default backend runs offline with no API key.
+You need `git`, and [Claude Code](harnesses/claude-code.md) or [Codex](harnesses/codex.md), signed in.
 
 ## One line (macOS, Linux)
 

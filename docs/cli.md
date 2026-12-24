@@ -607,6 +607,9 @@ page shows how it is executing:
   task failed, including the Gate's output and the preserved worktree;
 - its event timeline, one row per event, each with its raw payload.
 
+![aoa ui: three goals, two merged and one failed](assets/readme/ui-overview-light.png#only-light)
+![aoa ui: three goals, two merged and one failed](assets/readme/ui-overview-dark.png#only-dark)
+
 The page can also act, through the same verbs as the CLI and with the same checks. It can submit a goal,
 amend or cancel one, and approve or reject a proposal parked by `require_approval`.
 

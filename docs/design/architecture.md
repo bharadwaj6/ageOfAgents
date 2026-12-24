@@ -210,7 +210,21 @@ emitting ordinary `agent.Backend` work, never as a second coordinator (ADR 011).
   Gate is the correctness mechanism; the Event Log replays for debugging.
 - **Port:** static Go binary, plain JSONL events, no DB, one config file.
 
-## 9. Further reading
+## 9. What is guaranteed, and what checks it
+
+| Guarantee | Mechanism | Checked by |
+|---|---|---|
+| **The target branch is never red** | One merge at a time; the Gate runs on the merged tree; roll back on failure | Invariant I1, TLA+ `MergeImpliesVerified` |
+| **One writer, one merge per task** | Exactly one Scheduler per workspace and repository (lock; exit `75` otherwise) | Invariant I2, TLA+ `MergedAtMostOnce` |
+| **A crash loses nothing** | All state is `state.Fold` over the Event Log; restart replays it | Invariant I3 and crash-recovery tests |
+| **No step runs twice** | Idempotency keys on goals and tasks | Invariant I4, TLA+ `NoDuplicateMergedKey` |
+| **The graph always settles** | Acyclic task graph, graph governor, per-task attempt limits | Invariants I5, I6 |
+| **Spend is bounded before it happens** | Run and daily budgets checked at dispatch | Budget tests ([ADR 017](adr/017-spend-is-bounded-before-it-happens.md)) |
+
+The invariants are asserted on every `make check` across 40 seeded histories of faults and crashes. Batching merges of
+disjoint files is not in the [TLA+ model](formal/README.md); only the serial path is.
+
+## 10. Further reading
 
 - [Metrics](metrics.md) — how we measure whether this design delivers.
 - [Comparison](comparison.md) — how it differs from Gastown, Spec Kit + plan, and opencode ultraworker.

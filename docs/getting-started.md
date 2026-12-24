@@ -1,36 +1,77 @@
-# Getting Started with Age of Agents
+# Get started
 
-This guide walks you through your first run of **Age of Agents** (`aoa`) — from zero to a verified,
-merged code change in a few minutes.
+You need `aoa` ([install it](install.md)), git, and [Claude Code](harnesses/claude-code.md) or
+[Codex](harnesses/codex.md), signed in.
 
-> To hand tasks to agents in a repository you already have, [`aoa do`](cli.md#aoa-do) needs no setup at all.
-> This page walks through the workspace path underneath it (`init`, `goal`, `run`, `status`) and explains
-> what each step is doing and why.
+## Your first tasks
 
-## Prerequisites
-
-- **Go 1.26.4+** — [install Go](https://go.dev/doc/install) (the version in [`go.mod`](https://github.com/bharadwaj6/ageOfAgents/blob/main/go.mod);
-  an older toolchain fails on the first build)
-- **git** — any recent version
-
-## Step 1: Build the CLI
-
-Clone the repo and compile the `aoa` binary:
+Go to a git repository of yours, commit what you want the agents to build on, and name one or more tasks:
 
 ```bash
-git clone https://github.com/bharadwaj6/ageOfAgents.git
-cd ageOfAgents
-go build -o aoa ./cmd/aoa
+aoa do "add a --json flag to list" "fix the date parser for leap years"
 ```
 
-You now have a single `aoa` binary. No other dependencies needed.
+It first says what it is going to do: which agents, from which commit, and with which test command. It runs that command
+once before any agent starts, because if your tests fail already, no change could pass them. If it picked the wrong one,
+name it with `--check "make test"`.
 
-## Step 2: Create a Workspace
+Write a task the way you would tell a colleague who cannot ask you anything back: what should be different, and how one
+can see that it is. Tasks run at the same time, so one that needs another's result belongs in the same task or in a
+later run.
+
+To try it without an agent and without cost, add `--agent mock`. It writes one small file for each task.
+
+## What comes back
+
+```
+2 of 2 tasks landed on aoa/g-86e5de21
+
+  see it    git diff HEAD...aoa/g-86e5de21
+  take it   git merge aoa/g-86e5de21
+```
+
+The work is on a new branch. Your files, your branch and your uncommitted changes are as they were, and nothing was
+pushed. To drop it, delete the branch.
+
+If a task failed, the others still landed. `aoa status` says why it failed and where its unfinished work is.
+
+## When it stops
+
+Press Ctrl-C at any time, close the laptop, or run out of usage on every agent you have. Later:
+
+```bash
+aoa do --resume
+```
+
+It carries on from what was done. [`aoa do`](cli.md#aoa-do) lists what it does by itself for each kind of trouble.
+
+## What it may do
+
+!!! warning "The agents run as you"
+
+    They can read your files, use your credentials and reach the network, as when you run them yourself. Codex runs
+    in its own sandbox, and Claude Code does not. [Security](security.md) has the detail.
+
+A run stops starting new work at $5 for each task, or the same in tokens. `--max-usd` changes that.
+
+## Next
+
+- [Use it from your agent](plugin.md), so that you can ask for a run where you already work.
+- [`aoa combine`](cli.md#aoa-combine) tests branches you already have together.
+- [An `aoa.toml`](config-reference.md) in the repository sets the test command, the agents and the limits for everyone.
+
+## A workspace, step by step
+
+`aoa do` is one run. A **workspace** is for work that keeps coming: goals submitted over time, by you, a script or an
+issue tracker, and merged onto one branch or delivered as pull requests. The rest of this page goes through one with the
+offline `mock` backend and shows the parts that `aoa do` uses too. `aoa quickstart` runs the same steps in one go.
+
+### Step 1: Create a Workspace
 
 A **workspace** is a directory where `aoa` keeps everything: your project's git repo, the Event Log, configuration, and worker sandboxes.
 
 ```bash
-./aoa init --path ./workspace --repo ./demo
+aoa init --path ./workspace --repo ./demo
 ```
 
 **What just happened?**
@@ -39,7 +80,7 @@ A **workspace** is a directory where `aoa` keeps everything: your project's git 
 - `./workspace/CONVENTIONS.md` — coding rules injected into every agent prompt
 - `./workspace/demo/` — a minimal Go module (your target repo)
 
-### Or: adopt your own repo
+#### Or: adopt your own repo
 
 To point `aoa` at an **existing** repository instead of a scaffolded demo, use
 `--adopt`. It works on whatever branch the repo is currently checked out on
@@ -47,7 +88,7 @@ To point `aoa` at an **existing** repository instead of a scaffolded demo, use
 writes nothing into your tree, and auto-detects a sensible Gate:
 
 ```bash
-./aoa init --path . --adopt /path/to/my-repo
+aoa init --path . --adopt /path/to/my-repo
 ```
 
 `aoa` sniffs the project and writes a starting `verify` Gate into `aoa.toml` —
@@ -57,28 +98,28 @@ and adjust it (provisioning the test environment is your job — see
 [ADR 009](design/adr/009-live-evaluation-out-of-hermetic-suite.md)). `init` never
 overwrites an existing `aoa.toml`; pass `--force` to replace one.
 
-## Step 3: Submit a Goal
+### Step 2: Submit a Goal
 
 A **Goal** is what you want done, in plain English. The Scheduler will break it into Tasks automatically.
 
 ```bash
-./aoa goal --path ./workspace "Add a greeting function to the main package"
+aoa goal --path ./workspace "Add a greeting function to the main package"
 ```
 
 Check the current state:
 
 ```bash
-./aoa status --path ./workspace
+aoa status --path ./workspace
 ```
 
 You should see your Goal listed with a pending Task.
 
-## Step 4: Run the Scheduler
+### Step 3: Run the Scheduler
 
 The **Scheduler** reads the Event Log, finds ready Tasks, dispatches Workers (AI agents) to execute them, and merges verified results into `main`.
 
 ```bash
-./aoa run --path ./workspace
+aoa run --path ./workspace
 ```
 
 **What just happened?**
@@ -89,24 +130,24 @@ The **Scheduler** reads the Event Log, finds ready Tasks, dispatches Workers (AI
 
 By default, `aoa.toml` uses the `mock` Backend — a deterministic, offline simulator. No API keys or network access needed. This is exactly how the test suite works too.
 
-## Step 5: Inspect the Results
+### Step 4: Inspect the Results
 
 See what happened:
 
 ```bash
 # Goal and Task states
-./aoa status --path ./workspace
+aoa status --path ./workspace
 
 # Event-by-event audit trail
-./aoa events --path ./workspace tail
+aoa events --path ./workspace tail
 
 # Full event stream (filterable by type)
-./aoa events --path ./workspace tail --count 20
+aoa events --path ./workspace tail --count 20
 ```
 
 Every action is recorded in the Event Log. You can replay it to reconstruct any past state.
 
-## Step 6: Use a Real AI Agent
+### Step 5: Use a Real AI Agent
 
 Ready to run a real coding agent? Edit `aoa.toml`:
 
@@ -117,8 +158,8 @@ backend = "grok"
 Then submit a new goal and run again:
 
 ```bash
-./aoa goal --path ./workspace "Add unit tests for the greeting function"
-./aoa run  --path ./workspace
+aoa goal --path ./workspace "Add unit tests for the greeting function"
+aoa run  --path ./workspace
 ```
 
 The Scheduler invokes the `grok` Backend, which drives a real coding agent as a subprocess in the Task's isolated worktree. Its changes are merged only if they pass your Gate. `grok` authenticates from your local grok.com login — no API key — and reports its own true token counts, which is why it is the backend the loop was verified end to end on. `claudecode` works the same way with the `claude` CLI.
@@ -130,7 +171,7 @@ The Scheduler invokes the `grok` Backend, which drives a real coding agent as a 
     `sandbox = "docker"` isolates the *Gate*, not the agent. Run real backends where you would run
     untrusted code — [Security](security.md) has the detail, per backend.
 
-## Step 7: Customize the Gate
+### Step 6: Customize the Gate
 
 The **Gate** is the set of commands that every code change must pass before it can merge. Customize it in `aoa.toml`:
 
@@ -144,7 +185,7 @@ verify = [
 
 This is how `aoa` guarantees that `main` is always green — no change lands without passing your build, tests, and linter.
 
-## Concepts Recap
+### Concepts Recap
 
 | Concept | What it is |
 |---|---|
@@ -158,7 +199,7 @@ This is how `aoa` guarantees that `main` is always green — no change lands wit
 | **Merge Queue** | Serializes merges to `main` — only Gate-passing code lands |
 | **Backend** | The AI engine (`mock` offline fixture; `grok` / `claudecode` for real work) |
 
-## Next Steps
+### Next Steps
 
 - **[Architecture](design/architecture.md)** — how the Scheduler, Event Log, and Merge Queue fit together
 - **[Architecture Decision Records](design/adr/README.md)** — the design decisions and the research behind them
