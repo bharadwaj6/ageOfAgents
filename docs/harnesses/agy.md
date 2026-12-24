@@ -3,9 +3,8 @@
 **Status: verified on macOS (agy 1.2.8); unverified elsewhere.**
 
 There is no built-in preset and no Go code for `agy` in `aoa`. Headless `agy` only works with
-auto-approval (`--dangerously-skip-permissions`), and on 2026-09-23 it left its worktree and pushed
-straight to `main` when run unconfined. Therefore, `agy` is documented and run as a
-[BYO CLI harness](byo-cli.md) under operator-side confinement.
+auto-approval (`--dangerously-skip-permissions`), and without a sandbox it can edit files outside its
+worktree and push. So run it as a [BYO CLI harness](byo-cli.md), confined as described below.
 
 ## What aoa runs (Flags)
 
@@ -44,15 +43,13 @@ governors instead of dollar limits:
 - `max_tokens_per_goal` in `aoa.toml`
 - `aoa run --max-tokens <n>` on the command line
 
-## Why it must be confined (the incident)
+## Why it must be confined
 
 `agy` loads the user's global agent instructions (`~/.gemini/GEMINI.md`) and provides no flag to
 exclude them.
 
-Run unconfined on 2026-09-23, an agent `aoa` launched for
-[#186](https://github.com/bharadwaj6/ageOfAgents/issues/186) edited the user's canonical checkout
-instead of its worktree and pushed a commit straight to `main`, following global instructions to
-commit and push.
+If those instructions say to commit and push, `agy` does so, even straight to `main`. This has happened
+in testing.
 
 A git worktree is a working directory, not a security boundary
 ([ADR 018](../design/adr/018-the-agent-is-not-confined.md)). Because headless `agy` requires

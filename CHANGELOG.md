@@ -10,6 +10,11 @@ All notable changes to this project are documented here. The format follows
 
 - **Homebrew:** `brew install bharadwaj6/tap/aoa` on macOS.
 
+### Changed
+
+- **The docs site no longer publishes working notes.** The results of testing with real agents are one short page, the
+  roadmap is what is next, open or set aside, and plans, reviews and test protocols are in `docs/notes/`.
+
 ## [0.6.0] — 2026-12-24
 
 Give `aoa` a list of coding tasks in any git repository, with nothing to set up, and get back one new branch
@@ -81,7 +86,7 @@ real agents, and what is not shown yet, is in [live evaluation](docs/design/live
   (`agy` on `gemini-3.8-flash-high`, `grok` on `grok-4.7`, never pooled), the seeded sample, what counts
   as a scored rejection, the stopping rule and what gets published, including a null result. A resumable
   per-instance runner (`scripts/gate_precision_run.sh`) and a summary with a Wilson interval
-  (`scripts/precision_summary.py`) carry it out. ([Live evaluation](docs/design/live_eval.md#protocol-for-103-pre-registered-2026-09-23-before-any-run))
+  (`scripts/precision_summary.py`) carry it out. ([Live evaluation](docs/notes/swebench.md#protocol-for-103-pre-registered-2026-09-23-before-any-run))
 - **Goals report their lifecycle as conditions, and `aoa wait` blocks until one is done.** A front door
   could only poll `status --json` and write its own list of which outcomes are final — and `running`
   meant both "a worker is mid-attempt" and "everything merged, only the push is left". Every goal now

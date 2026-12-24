@@ -54,6 +54,10 @@ markdown_extensions:
 plugins:
   - search
 
+# Working notes for contributors: plans, reviews, test protocols. In the repository, not on the site.
+exclude_docs: |
+  /notes/
+
 # An explicit nav: docs/ holds a research corpus and a design archive that must
 # not sit next to the user-facing pages, and `mkdocs build --strict` fails on
 # anything reachable but unlisted.
@@ -114,15 +118,12 @@ nav:
           - 024 An interruption is not a failure: design/adr/024-an-interruption-is-not-a-failure.md
           - 025 Safe without being told: design/adr/025-safe-without-being-told.md
       - Metrics: design/metrics.md
-      - Live evaluation: design/live_eval.md
+      - Results with real agents: design/live_eval.md
       - Formal model (TLA+): design/formal/README.md
       - Comparison: design/comparison.md
       - Loop engineering: design/loop_engineering.md
       - Cross-repo (design only): design/cross_repo.md
-      - v0.6.0 plan: design/v0.6-plan.md
       - Roadmap: design/roadmap.md
-      - Direction review (2026-11): design/direction-2026-11.md
-      - Proposals: design/improvements.md
       - Reading list: design/reading-list.md
 
 extra:

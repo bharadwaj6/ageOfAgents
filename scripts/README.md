@@ -24,5 +24,7 @@ SWE-bench's held-out `FAIL_TO_PASS`/`PASS_TO_PASS`, scored afterwards by the off
 Gate see the oracle inflates results and measures nothing; `eval_swebench.sh` does exactly that, which is
 why its numbers are not quoted anywhere.
 
-See [`../docs/design/live_eval.md`](../docs/design/live_eval.md) for the protocol and what has actually
-been run.
+In `live/results-2026-12-24.jsonl`, the Codex `tests` run says `"passed": true` although only one of its two tasks
+landed. It counts as failed; `run.py` now checks for that.
+
+See [`../docs/notes/swebench.md`](../docs/notes/swebench.md) for the protocol and what has actually been run.

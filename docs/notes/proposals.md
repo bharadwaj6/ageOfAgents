@@ -1,8 +1,8 @@
 # Improvement Roadmap — Quality & Agent Coordination
 
 This is a **proposals** document: a prioritized set of bets to improve project quality and the
-coordination between agents. It is not a record of decisions (those are [ADRs](adr/README.md)) nor the execution
-tracker (that is [`roadmap.md`](roadmap.md)). Each item earns its place against a *measured failure mode*
+coordination between agents. It is not a record of decisions (those are [ADRs](../design/adr/README.md)) nor the execution
+tracker (that is [`roadmap.md`](../design/roadmap.md)). Each item earns its place against a *measured failure mode*
 or a concrete missing capability, and is checked against the [golden rules](https://github.com/bharadwaj6/ageOfAgents/blob/main/AGENTS.md) so nothing
 here smuggles in an LLM coordinator, a second mutable store, or runtime voting.
 
@@ -65,7 +65,7 @@ it is uniquely positioned to *detect* and *act on* flakiness.
   projection over the git `tree` each Gate verdict now records, flagging content that drew both a pass and
   a failure. "Both passed and failed" keyed on the *ticket* turned out to be worthless: it is exactly what
   a healthy retry looks like once the agent reads the failure and fixes the code. Keyed on the *content*
-  it is close to proof. See [`metrics.md`](metrics.md#the-flaky-gate-and-what-detecting-it-can-and-cannot-prove)
+  it is close to proof. See [`metrics.md`](../design/metrics.md#the-flaky-gate-and-what-detecting-it-can-and-cannot-prove)
   for what it can and — importantly — cannot show.
 - *Act (optional, opt-in):* a `confirm_runs` config that re-runs the Gate N times in
   `internal/mergequeue` before a merge stands, so a single lucky pass cannot merge. Default 1 (current
@@ -112,7 +112,7 @@ a new lifecycle concern and should land with its own ADR.
 - **Heartbeat-based stall detection.** *Shipped* — workers emit `Heartbeat` on
   `Options.HeartbeatInterval` (30s) for the duration of every Backend call, so the Stall Detector
   distinguishes a slow agent from a dead one instead of inferring liveness from the dispatch timestamp.
-- **Multi-repo coordination & Firecracker sandboxing.** Captured in [`cross_repo.md`](cross_repo.md)
+- **Multi-repo coordination & Firecracker sandboxing.** Captured in [`cross_repo.md`](../design/cross_repo.md)
   and under *Not yet scheduled* below; not re-argued here.
 
 ## Explicit non-goals (kept here so the recommendations stay credible)
@@ -144,10 +144,10 @@ directions, not commitments — nothing below has a date, and several may never 
 3. **A cross-run `$` circuit breaker.** `max_usd_per_goal` bounds one goal. Nothing bounds a week of
    them.
 4. **Cross-repo dependency management.** One workspace is one repository. Atomic merges spanning several
-   is designed in [`cross_repo.md`](cross_repo.md) and unimplemented.
+   is designed in [`cross_repo.md`](../design/cross_repo.md) and unimplemented.
 
 Speculative merge, best-of-N with the suite as verifier, and SPRT early-stopping are tracked with
-explicit reopen gates in [the roadmap](roadmap.md) instead.
+explicit reopen gates in [the roadmap](../design/roadmap.md) instead.
 
 ### Why log compaction is not on this list
 

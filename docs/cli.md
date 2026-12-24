@@ -554,7 +554,7 @@ it reads a task file instead of a workspace.
 | `--max-cost $` | `0` | stop launching tasks once cumulative `$` crosses this ceiling (`0` = no cap) |
 | `--otel` | `false` | export each task's Event Log to OTLP |
 
-See [Live evaluation](design/live_eval.md).
+See [results with real agents](design/live_eval.md).
 
 ### `aoa bench`
 

@@ -23,7 +23,7 @@
 #     none  no-op Gate — measures the backend harness alone (historical default).
 #     repo  PASS_TO_PASS regression Gate — measures what aoa's Gate contributes.
 #   GATE=none vs GATE=repo on the same instances is the A/B; see
-#   docs/design/live_eval.md.
+#   docs/notes/swebench.md.
 #
 #   MAX_ATTEMPTS=N  (env, default 0 = aoa's default of 2). Set 1 to measure Gate
 #     precision: rejections become terminal and their patches are preserved in
@@ -96,7 +96,7 @@ echo "    First run will be slow (~minutes per image); subsequent runs use the c
 echo ""
 # Pinned: swebench 5.x dropped --cache_level and the [eval] extra, and expects an
 # `image` field the princeton-nlp dataset does not carry. 4.1.0 is the last
-# release matching the protocol the runs in docs/design/live_eval.md were scored
+# release matching the protocol the runs in docs/notes/swebench.md were scored
 # under, so results stay comparable across runs.
 uv run --with "swebench==4.1.0" python -m swebench.harness.run_evaluation \
     --predictions_path "$PREDICTIONS" \

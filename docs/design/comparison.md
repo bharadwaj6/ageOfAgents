@@ -8,7 +8,7 @@ spec-first), and **opencode "ultraworker"** (parallel-agent execution).
 This is a **design-level** comparison grounded in each system's architecture, paired with the properties
 `aoa` *proves about itself hermetically*. It is **not** a live head-to-head benchmark: running competitors
 against the same tasks with a real LLM requires installing each, real API spend, and produces noisy,
-hard-to-reproduce numbers (see `roadmap.md` for the rationale behind deferring that). Instead we compare
+hard-to-reproduce numbers. Instead we compare
 on the dimension the research says actually decides multi-agent success — **coordination, verification,
 and idempotency**, not raw model capability or agent count (`docs/design/architecture.md` §1; Cemri et al.,
 MAST, arXiv:2503.13657).
