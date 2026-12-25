@@ -42,7 +42,8 @@ homebrew_casks:
     repository:
       owner: bharadwaj6
       name: homebrew-tap
-      token: '{{ envOrDefault "HOMEBREW_TAP_TOKEN" "" }}'
+      # GoReleaser takes nothing but a plain variable here, and says so only when it uploads.
+      token: '{{ .Env.HOMEBREW_TAP_TOKEN }}'
     homepage: https://bharadwaj6.github.io/ageOfAgents/
     description: Finishes a list of coding tasks with AI agents, even when one of them fails
     license: MIT
