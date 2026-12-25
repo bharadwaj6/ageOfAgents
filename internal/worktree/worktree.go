@@ -7,6 +7,7 @@ package worktree
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -359,30 +360,48 @@ func (r *Repo) Contains(ctx context.Context, commit string) (bool, error) {
 	return strings.TrimSpace(n) == "0", err
 }
 
-// Merge merges the given branch into the integration branch (no fast-forward,
-// preserving a merge record).
+// Merge merges ref into the integration branch (no fast-forward, preserving a
+// merge record). The commit's message calls it name.
+//
+// The message is the one git writes itself, which most projects' commit rules
+// let through. Some want a type on every commit, so a merge whose commit is
+// refused is made once more with one. The project's hooks judge both.
 //
 // On failure the repository is left exactly as git left it — possibly mid-merge
-// with conflict markers on disk. Merge deliberately does not `merge --abort`:
-// that call is itself fallible, and silently dropping its error (as this once
-// did) meant a failed abort left `main` mid-merge while the caller reported a
-// clean rejection. Recovery is the caller's job and must be unconditional —
-// mergequeue.Queue restores the pre-merge HEAD with ResetHard, which subsumes
-// what an abort would have done and reports its own failure as an error.
-func (r *Repo) Merge(ctx context.Context, branch, msg string) (sha string, err error) {
+// with conflict markers on disk. Merge deliberately does not clean up with
+// `merge --abort`: that call is itself fallible, and silently dropping its
+// error (as this once did) meant a failed abort left `main` mid-merge while the
+// caller reported a clean rejection. Recovery is the caller's job and must be
+// unconditional — mergequeue.Queue restores the pre-merge HEAD with ResetHard,
+// which subsumes what an abort would have done and reports its own failure as
+// an error.
+func (r *Repo) Merge(ctx context.Context, ref, name string) (sha string, err error) {
 	ctx = context.WithoutCancel(ctx) // quick, and a git killed half way leaves its lock behind
-	if _, err := git(ctx, r.Dir, "merge", "--no-ff", "--no-edit", "-m", msg, branch); err != nil {
-		files, lerr := nulList(ctx, r.Dir, "diff", "--name-only", "--diff-filter=U", "-z")
-		if lerr == nil && len(files) > 0 {
-			return "", &ConflictError{Files: files, Err: err}
+	err = r.merge(ctx, ref, "Merge branch '"+name+"'")
+	var conflict *ConflictError
+	if err != nil && !errors.As(err, &conflict) {
+		// Without a conflict, a merge is only left to abort if a hook refused it.
+		if _, aerr := git(ctx, r.Dir, "merge", "--abort"); aerr == nil {
+			err = r.merge(ctx, ref, "chore: merge "+name)
 		}
-		return "", err
 	}
-	out, err := git(ctx, r.Dir, "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(out), nil
+	return r.Head(ctx)
+}
+
+// merge is one try at Merge. Its error is a *ConflictError if there are conflicts.
+func (r *Repo) merge(ctx context.Context, ref, msg string) error {
+	_, err := git(ctx, r.Dir, "merge", "--no-ff", "--no-edit", "-m", msg, ref)
+	if err == nil {
+		return nil
+	}
+	files, lerr := nulList(ctx, r.Dir, "diff", "--name-only", "--diff-filter=U", "-z")
+	if lerr == nil && len(files) > 0 {
+		return &ConflictError{Files: files, Err: err}
+	}
+	return err
 }
 
 // ChangedFiles lists the files branch changes relative to the integration

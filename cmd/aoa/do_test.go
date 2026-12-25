@@ -126,6 +126,23 @@ func branches(t *testing.T, dir string) []string {
 	return out
 }
 
+// A project can insist on a type in every commit message. Tasks written that way
+// land there, and so does what aoa commits itself.
+func TestDoLandsInAProjectThatWantsTypedCommits(t *testing.T) {
+	dir := doRepo(t, nil)
+	hook := filepath.Join(dir, ".git", "hooks", "commit-msg")
+	require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o755))
+	require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\ngrep -qE '^(feat|fix|chore): ' \"$1\"\n"), 0o755))
+
+	res, err := doJSON(t, "--repo", dir, "--agent", "mock", "--check", "test -f README.md", "feat: one", "fix: two")
+	require.NoError(t, err)
+
+	require.Equal(t, api.OutcomeDelivered, res.Goal.Outcome)
+	subjects := strings.Split(gitIn(t, dir, "log", "--format=%s", "main.."+res.Goal.Branch), "\n")
+	require.Len(t, subjects, 4, "two tasks and their merges: %q", subjects)
+	require.Subset(t, subjects, []string{"feat: one", "fix: two"})
+}
+
 // Two changes that each pass alone and fail together must not both land.
 func TestDoTestsEachTaskWithTheOnesThatLandedBefore(t *testing.T) {
 	dir := doRepo(t, nil)

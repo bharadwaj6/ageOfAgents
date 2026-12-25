@@ -99,7 +99,7 @@ func (q *Queue) Process(ctx context.Context, p Proposal) (Outcome, error) {
 		return out, fmt.Errorf("read head: %w", err)
 	}
 
-	mergeSHA, err := q.Repo.Merge(ctx, p.Branch, fmt.Sprintf("merge: %s", p.TicketID))
+	mergeSHA, err := q.Repo.Merge(ctx, p.Branch, p.TicketID)
 	if err != nil {
 		// Conflict (or merge failure). Merge attempts its own `merge --abort`, but
 		// that is best-effort and can itself fail (an `index.lock` under load is
@@ -157,7 +157,7 @@ func (q *Queue) DryRun(ctx context.Context, p Proposal) (Outcome, error) {
 		return out, fmt.Errorf("read head: %w", err)
 	}
 
-	mergeSHA, err := q.Repo.Merge(ctx, p.Branch, fmt.Sprintf("merge: %s", p.TicketID))
+	mergeSHA, err := q.Repo.Merge(ctx, p.Branch, p.TicketID)
 	if err != nil {
 		// Conflict. As in Process, restore pre ourselves rather than trusting the
 		// best-effort abort inside Merge.
@@ -240,7 +240,7 @@ func (q *Queue) ProcessBatch(ctx context.Context, props []Proposal) ([]Outcome, 
 	// Merge the disjoint batch (cheap, conflict-free) then Gate once.
 	merged := true
 	for _, i := range batch {
-		sha, err := q.Repo.Merge(ctx, props[i].Branch, fmt.Sprintf("merge: %s", props[i].TicketID))
+		sha, err := q.Repo.Merge(ctx, props[i].Branch, props[i].TicketID)
 		if err != nil {
 			merged = false // unexpected for disjoint files; fall back to serial
 			break
