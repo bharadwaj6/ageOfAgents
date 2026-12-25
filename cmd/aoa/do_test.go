@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bharadwaj6/ageOfAgents/internal/config"
+	"github.com/bharadwaj6/ageOfAgents/internal/state"
 	"github.com/bharadwaj6/ageOfAgents/pkg/api"
 )
 
@@ -445,4 +446,24 @@ func TestDoCleansUpWhenStoppedDuringTheCheck(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, runs)
 	require.Len(t, strings.Split(gitIn(t, dir, "worktree", "list"), "\n"), 1)
+}
+
+// An attempt that is still going has not been made yet.
+func TestRunStatusCountsAttempts(t *testing.T) {
+	for status, want := range map[state.TicketStatus]string{
+		state.StatusRunning:  "▸ working, attempt 2",
+		state.StatusClaimed:  "▸ working, attempt 2",
+		state.StatusProposed: "▸ being checked, attempt 2",
+		state.StatusReady:    "· waiting after 2 attempts",
+		state.StatusMerged:   "✓ landed after 2 attempts",
+		state.StatusFailed:   "✗ did not land after 2 attempts",
+	} {
+		out := func(attempts int) string {
+			return renderRun(api.StatusView{Settled: true, Goals: []api.GoalView{{ID: "g-1", Tickets: []api.TicketView{
+				{ID: "g-1/1", Title: "fix the parser", Status: string(status), Attempts: attempts},
+			}}}}, workspace{})
+		}
+		require.Contains(t, out(2), want+"\n")
+		require.NotContains(t, out(1), "attempt")
+	}
 }
