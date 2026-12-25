@@ -850,44 +850,41 @@ func lastWords(trace string) string {
 	return "…" + strings.ToValidUTF8(trace[len(trace)-most:], "")
 }
 
-// subjectMax is the Conventional Commits subject ceiling this project holds
-// itself to (AGENTS.md), applied to the commits it writes for you.
+// subjectMax is the longest commit subject and pull request title aoa writes.
 const subjectMax = 72
 
-// conventionalPrefix matches a title that already opens with a Conventional
-// Commits type, optional (scope) and !, so it is used as-is rather than being
-// prefixed a second time.
-var conventionalPrefix = regexp.MustCompile(`^(feat|fix|docs|refactor|chore|test|build|ci|perf|style)(\([^)]*\))?!?: `)
+// firstSentence matches a sentence that is followed by another one. The dot of
+// "e.g." or of a file's name does not end one.
+var firstSentence = regexp.MustCompile(`^(.*?[^\s.]{2})[.!?]\s+[^\sa-z]`)
 
-// commitMessage renders a ticket into a readable Conventional Commit. A Goal
-// becomes a ticket titled "Implement: <the whole goal text>", so interpolating
-// that straight into the subject produced commits whose first line was an entire
-// multi-sentence paragraph plus a ticket id. These commits land in the user's
-// history and are the product's actual output, so the subject is trimmed to fit
-// and the full task text is preserved in the body.
+// commitMessage is what a task's work is committed as. It ends up in the user's
+// history, so it says what was done: the first line of the task, as it was
+// written, because only its author knows whether it is a fix or a feature. The
+// rest of the task is what the agent was told, which the Event Log keeps. A first
+// line that is too long for a subject is cut there and stands in full below it.
 func commitMessage(title, ticketID string) string {
-	subject := strings.TrimSpace(strings.SplitN(strings.TrimPrefix(title, "Implement: "), "\n", 2)[0])
-	if subject == "" {
+	line := strings.TrimSpace(strings.TrimPrefix(title, "Implement:"))
+	line = strings.TrimSpace(strings.SplitN(line, "\n", 2)[0])
+	subject, trailer := line, "Ticket: "+ticketID
+	switch r := []rune(line); {
+	case line == "":
 		subject = ticketID
-	}
-	body := strings.TrimSpace(title)
-
-	prefix := ""
-	if !conventionalPrefix.MatchString(subject) {
-		prefix = "feat: "
-	}
-	subject = prefix + subject
-	if r := []rune(subject); len(r) > subjectMax {
-		// Cut back to the last word boundary within the limit; no truncation marker.
-		cut := string(r[:subjectMax])
-		if r[subjectMax] != ' ' {
-			if i := strings.LastIndex(cut, " "); i > len(prefix) {
-				cut = cut[:i]
-			}
+	case len(r) > subjectMax:
+		if m := firstSentence.FindStringSubmatch(line); m != nil && len([]rune(m[1])) <= subjectMax {
+			subject = m[1]
+			break
 		}
-		subject = strings.TrimRight(cut, " ,;:-")
+		// Back to the last whole word, without a mark that something is missing.
+		subject = string(r[:subjectMax])
+		if i := strings.LastIndex(subject, " "); i > 0 && r[subjectMax] != ' ' {
+			subject = subject[:i]
+		}
+		subject = strings.TrimRight(subject, " ,;:-")
 	}
-	return fmt.Sprintf("%s\n\n%s\n\nTicket: %s", subject, body, ticketID)
+	if line != "" && subject != line {
+		return subject + "\n\n" + line + "\n\n" + trailer
+	}
+	return subject + "\n\n" + trailer
 }
 
 // decompose turns a worker's proposed subtasks into child tickets on the Shared
