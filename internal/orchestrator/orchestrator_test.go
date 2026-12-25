@@ -1068,83 +1068,39 @@ func TestAgentTimeoutCancelsAHungAttempt(t *testing.T) {
 	require.Contains(t, tk.LastFailReason, "timed out", "the reason should name the timeout, got %q", tk.LastFailReason)
 }
 
-// The commits aoa writes are its actual output and land in the user's history.
-// A Goal becomes a ticket titled "Implement: <whole goal text>", so the old
-// `fmt.Sprintf("feat: %s (%s)", title, id)` produced a subject line that was an
-// entire paragraph plus a ticket id.
+// The commits aoa writes are its actual output and land in the user's history, so
+// they say what was done, and not what the agent was told.
 func TestCommitMessage(t *testing.T) {
-	longGoal := "Implement: Add table-driven unit tests for parseUsage in " +
-		"internal/agent/claudecode.go. It currently has zero test coverage. " +
-		"Do not change any non-test code."
+	const long = "Add table-driven unit tests for parseUsage in internal/agent/claudecode.go. " +
+		"It currently has zero test coverage. Do not change any non-test code."
 
 	for _, tc := range []struct {
-		name, title, ticket string
-		wantSubject         string
+		name, title string
+		subject     string
+		body        string // what stands between the subject and the ticket
 	}{
-		{
-			name:        "short title is left alone",
-			title:       "Implement: add a greeting function",
-			ticket:      "g-1-impl",
-			wantSubject: "feat: add a greeting function",
-		},
-		{
-			name:        "untitled ticket falls back to its id",
-			title:       "Implement: ",
-			ticket:      "g-3-impl",
-			wantSubject: "feat: g-3-impl",
-		},
-		{
-			name:        "long title is cut at a word boundary",
-			title:       longGoal,
-			ticket:      "g-2-impl",
-			wantSubject: "feat: Add table-driven unit tests for parseUsage in",
-		},
-		{
-			name:        "already-prefixed title is not prefixed again",
-			title:       "Implement: docs: point aoa serve users at the tunnel guide",
-			ticket:      "g-4-impl",
-			wantSubject: "docs: point aoa serve users at the tunnel guide",
-		},
-		{
-			name:        "scoped and breaking prefix is kept",
-			title:       "Implement: refactor(agent)!: drop the legacy preset",
-			ticket:      "g-5-impl",
-			wantSubject: "refactor(agent)!: drop the legacy preset",
-		},
-		{
-			name: "long already-prefixed title is cut without an ellipsis",
-			title: "Implement: docs: point aoa serve users without a public " +
-				"endpoint to the tunnel guide",
-			ticket:      "g-6-impl",
-			wantSubject: "docs: point aoa serve users without a public endpoint to the tunnel",
-		},
-		{
-			name:        "unknown type still gets the feat prefix",
-			title:       "Implement: wip: try a thing",
-			ticket:      "g-7-impl",
-			wantSubject: "feat: wip: try a thing",
-		},
+		{name: "a short task is the subject", title: "add a greeting function", subject: "add a greeting function"},
+		{name: "a Goal's task", title: "Implement: add a greeting function", subject: "add a greeting function"},
+		{name: "a type is kept", title: "Implement: docs: point aoa serve users at the tunnel guide",
+			subject: "docs: point aoa serve users at the tunnel guide"},
+		{name: "a title and details for the agent", subject: "fix: parse 29 February in leap years",
+			title: "fix: parse 29 February in leap years\n\nTestParseDate shows it. Another task renames the package; do not do that here."},
+		{name: "nothing to go by", title: "Implement: ", subject: "g-1/1"},
+		{name: "one long line is cut at a word", title: long, subject: "Add table-driven unit tests for parseUsage in", body: long},
+		{name: "one long line that starts with a short sentence", subject: "Retry a failed upload, e.g. after a timeout",
+			title: "Retry a failed upload, e.g. after a timeout. Give up after three times and say which file it was.",
+			body:  "Retry a failed upload, e.g. after a timeout. Give up after three times and say which file it was."},
+		{name: "a long title is cut, and kept whole below", subject: "docs: point aoa serve users without a public endpoint to the tunnel",
+			title: "docs: point aoa serve users without a public endpoint to the tunnel guide\n\nStart from docs/cli.md.",
+			body:  "docs: point aoa serve users without a public endpoint to the tunnel guide"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			msg := commitMessage(tc.title, tc.ticket)
-			subject, body, found := strings.Cut(msg, "\n")
-
-			if len([]rune(subject)) > subjectMax {
-				t.Errorf("subject is %d runes, over the %d cap:\n%s", len([]rune(subject)), subjectMax, subject)
+			want := tc.subject + "\n\n"
+			if tc.body != "" {
+				want += tc.body + "\n\n"
 			}
-			if strings.HasPrefix(subject, "feat: Implement:") {
-				t.Errorf("the Implement: prefix should be stripped, got %q", subject)
-			}
-			if tc.wantSubject != "" && subject != tc.wantSubject {
-				t.Errorf("subject = %q, want %q", subject, tc.wantSubject)
-			}
-			// The full task text survives in the body, so nothing is lost.
-			if !found || !strings.Contains(body, strings.TrimSpace(tc.title)) {
-				t.Errorf("body should carry the full title, got %q", body)
-			}
-			if !strings.Contains(body, tc.ticket) {
-				t.Errorf("body should name the ticket %q, got %q", tc.ticket, body)
-			}
+			require.Equal(t, want+"Ticket: g-1/1", commitMessage(tc.title, "g-1/1"))
+			require.LessOrEqual(t, len([]rune(tc.subject)), subjectMax)
 		})
 	}
 }
