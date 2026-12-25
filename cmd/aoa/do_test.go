@@ -143,6 +143,60 @@ func TestDoLandsInAProjectThatWantsTypedCommits(t *testing.T) {
 	require.Subset(t, subjects, []string{"feat: one", "fix: two"})
 }
 
+// What the project's hooks refuse is only worth a second attempt if the agent can
+// do something about it. The message is aoa's, made from the task, so it cannot.
+func TestDoSaysWhatTheProjectsHooksRefused(t *testing.T) {
+	for _, tc := range []struct {
+		name, hook, script string
+		landed             bool
+		attempts           int
+		reason, output     string
+	}{
+		{
+			name: "the message", hook: "commit-msg", script: `echo "type may not be empty"; exit 1`,
+			attempts: 1, reason: `the project's commit rules refused the message "add a thing"`, output: "type may not be empty",
+		},
+		{
+			name: "changes the agent puts right", hook: "pre-commit", script: `[ -f formatted.txt ] || { echo "not formatted"; exit 1; }`,
+			landed: true, attempts: 2,
+		},
+		{
+			name: "changes the agent leaves wrong", hook: "pre-commit", script: `echo "still not formatted"; exit 1`,
+			attempts: 2, reason: "git could not commit the changes", output: "still not formatted",
+		},
+		{
+			name: "the merge", hook: "pre-merge-commit", script: `echo "no merges today"; exit 1`,
+			attempts: 2, reason: "git could not merge the changes", output: "no merges today",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := doRepo(t, nil)
+			runs := filepath.Join(t.TempDir(), "runs")
+			// The agent formats once it has been told to.
+			scriptAgent(t, dir, "echo run >> '"+runs+"'\ntouch thing.txt\n"+`case "$1" in *"not formatted"*) touch formatted.txt;; esac`)
+			hook := filepath.Join(dir, ".git", "hooks", tc.hook)
+			require.NoError(t, os.MkdirAll(filepath.Dir(hook), 0o755))
+			require.NoError(t, os.WriteFile(hook, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o755))
+
+			res, err := doJSON(t, "--repo", dir, "--no-check", "add a thing")
+
+			tk := res.Goal.Tickets[0]
+			ran, rerr := os.ReadFile(runs)
+			require.NoError(t, rerr)
+			require.Equal(t, tc.attempts, strings.Count(string(ran), "run"), "times the agent ran")
+			require.Equal(t, tc.attempts, tk.Attempts)
+			if tc.landed {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, "1 of 1 task did not land")
+			require.Equal(t, tc.reason, plainReason(tk.FailReason))
+			require.Contains(t, tk.FailOutput, tc.output, "the hook's own words are shown")
+			require.FileExists(t, filepath.Join(tk.Worktree, "thing.txt"), "the work is kept")
+		})
+	}
+}
+
 // Two changes that each pass alone and fail together must not both land.
 func TestDoTestsEachTaskWithTheOnesThatLandedBefore(t *testing.T) {
 	dir := doRepo(t, nil)

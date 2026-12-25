@@ -712,7 +712,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		wt, unfinished, err = o.workplace(ctx, j, base)
 	}
 	if err != nil {
-		o.failAttempt(ctx, j, worker, fmt.Sprintf("worktree: %v", err), usage{})
+		o.failAttempt(ctx, j, worker, failure{reason: fmt.Sprintf("worktree: %v", err)}, usage{})
 		return
 	}
 	o.mu.Lock()
@@ -734,7 +734,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 	// only runs after the dispatch wave joins.
 	noPush, err := o.noPushConfig(ctx)
 	if err != nil {
-		o.failAttempt(ctx, j, worker, err.Error(), usage{})
+		o.failAttempt(ctx, j, worker, failure{reason: err.Error()}, usage{})
 		return
 	}
 	runCtx, cancelRun := context.WithTimeout(ctx, o.opt.AgentTimeout)
@@ -818,7 +818,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		sha, changed, err = wt.Ahead(ctx, base) // the agent committed its work itself
 	}
 	if err != nil {
-		o.failAttempt(ctx, j, worker, fmt.Sprintf("commit: %v", err), spent)
+		o.failAttempt(ctx, j, worker, commitFailure(err, j.title, j.ticketID), spent)
 		return
 	}
 	if !changed {
@@ -826,7 +826,7 @@ func (o *Orchestrator) dispatch(ctx context.Context, j dispatchJob) {
 		if said := lastWords(res.Trace); said != "" {
 			reason += "\nIt said: " + said // often why: it is done already, or cannot be
 		}
-		o.failAttempt(ctx, j, worker, reason, spent)
+		o.failAttempt(ctx, j, worker, failure{reason: reason}, spent)
 		return
 	}
 
@@ -885,6 +885,22 @@ func commitMessage(title, ticketID string) string {
 		return subject + "\n\n" + line + "\n\n" + trailer
 	}
 	return subject + "\n\n" + trailer
+}
+
+// commitFailure says why an attempt's work could not be committed. Changes that a
+// hook of the project's refused, the agent can put right when it is told. The
+// message is made from the task, so another attempt would only be refused again.
+func commitFailure(err error, title, ticketID string) failure {
+	var refused *worktree.CommitError
+	if !errors.As(err, &refused) {
+		return failure{reason: fmt.Sprintf("commit: %v", err)}
+	}
+	reason := "git could not commit the changes"
+	if refused.Message {
+		subject, _, _ := strings.Cut(commitMessage(title, ticketID), "\n")
+		reason = `the project's commit rules refused the message "` + subject + `"`
+	}
+	return failure{reason: reason + "\n" + refused.Output, output: refused.Output, final: refused.Message}
 }
 
 // decompose turns a worker's proposed subtasks into child tickets on the Shared
@@ -1403,13 +1419,20 @@ func (o *Orchestrator) nextBackoffWait(s *state.State, now time.Time) (time.Dura
 	return wait, true
 }
 
+// failure is why an attempt ended without a proposal.
+type failure struct {
+	reason string
+	output string // what a command had to say about it, if one did
+	final  bool   // another attempt would end the same way
+}
+
 // failAttempt handles a dispatch-time failure (before a proposal existed). A
 // retry cleans up the worktree; a terminal failure preserves it for a warm
 // handoff (the human can inspect/take over the agent's attempt).
 //
 // An attempt cut short because the run was told to stop has not failed: it is
 // interrupted, whatever error that surfaced as.
-func (o *Orchestrator) failAttempt(ctx context.Context, j dispatchJob, worker, reason string, u usage) {
+func (o *Orchestrator) failAttempt(ctx context.Context, j dispatchJob, worker string, f failure, u usage) {
 	if ctx.Err() != nil {
 		o.interrupt(j, worker, api.InterruptStopped, "aoa was stopped", time.Time{}, u)
 		return
@@ -1420,9 +1443,9 @@ func (o *Orchestrator) failAttempt(ctx context.Context, j dispatchJob, worker, r
 		isLastWorker = len(s.Tickets[j.ticketID].ActiveWorkers) <= 1
 	}
 
-	if isLastWorker && j.attempt >= o.opt.MaxAttempts {
+	if isLastWorker && (f.final || j.attempt >= o.opt.MaxAttempts) {
 		if err := o.emit(api.TicketFailed, api.TicketFailedPayload{
-			TicketID: j.ticketID, Worker: worker, Reason: reason, Worktree: o.preserveWorktree(j.ticketID, ""),
+			TicketID: j.ticketID, Worker: worker, Reason: f.reason, Output: f.output, Worktree: o.preserveWorktree(j.ticketID, ""),
 			Tokens: u.tokens, Model: u.model, CostUSD: u.cost,
 		}); err != nil {
 			o.recordDispatchErr(fmt.Errorf("fail %s: %w", j.ticketID, err))
@@ -1431,7 +1454,7 @@ func (o *Orchestrator) failAttempt(ctx context.Context, j dispatchJob, worker, r
 	}
 	o.cleanupWorktree(ctx, j.ticketID, "")
 	if err := o.emit(api.WorkerRestarted, api.WorkerRestartedPayload{
-		TicketID: j.ticketID, Worker: worker, Reason: reason, Tokens: u.tokens, Model: u.model, CostUSD: u.cost,
+		TicketID: j.ticketID, Worker: worker, Reason: f.reason, Tokens: u.tokens, Model: u.model, CostUSD: u.cost,
 	}); err != nil {
 		o.recordDispatchErr(fmt.Errorf("restart %s: %w", j.ticketID, err))
 	}

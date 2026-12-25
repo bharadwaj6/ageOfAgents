@@ -345,7 +345,8 @@ type TicketView struct {
 	Worktree   string `json:"worktree,omitempty"`
 	Rejected   bool   `json:"rejected,omitempty"`
 	// FailOutput is the end of what the Gate printed when it last rejected the
-	// task: why a failed task failed, where FailReason only names the command.
+	// task, or what the project's hooks said when they refused its commit: why a
+	// failed task failed, where FailReason only names the command.
 	FailOutput string `json:"fail_output,omitempty"`
 	// Unchecked is true when the task merged with no Gate commands configured, so
 	// nothing tested it.

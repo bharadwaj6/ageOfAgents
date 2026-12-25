@@ -302,7 +302,8 @@ type TicketFailedPayload struct {
 	Worker   string `json:"worker,omitempty"`
 	Reason   string `json:"reason"`
 	// Output is the Gate's combined output when a verification failure was what
-	// ended the ticket. Without it a terminal failure records only which command
+	// ended the ticket, or git's and the project's hooks' when they refused the
+	// commit or the merge. Without it a terminal failure records only which command
 	// failed, so an infrastructure fault and a genuinely broken patch are
 	// indistinguishable after the fact.
 	Output string `json:"output,omitempty"`
