@@ -35,7 +35,7 @@ will fail.
 ## 2. Pin the binary and the script
 
 ```bash
-GOBIN=~/aoa-self/bin go install github.com/bharadwaj6/ageOfAgents/cmd/aoa@v0.6.1
+GOBIN=~/aoa-self/bin go install github.com/bharadwaj6/ageOfAgents/cmd/aoa@v0.6.2
 cp examples/github-issues/aoa-github.sh ~/aoa-self/bin/
 ```
 
