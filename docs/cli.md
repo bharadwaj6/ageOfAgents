@@ -30,11 +30,12 @@ aoa do "add a --json flag to list" "fix the date parser for leap years"
 ```
 
 Each quoted argument is one task with its own agent, in its own git worktree. The first line of a task becomes its
-commit message, so a longer one is best written as a title, an empty line and the details. A finished task is added to
-a new branch, `aoa/<run-id>`, only if your tests pass with it **and** everything added before it, so two
-changes that each work alone and break together do not both land. Agents start from your last commit.
-Your checked-out files, your branch and your uncommitted changes are not touched, and nothing is pushed:
-you look at the branch and merge it.
+commit message, so a longer one is best written as a title, an empty line and the details. If your project checks
+commit messages, write the title the way it wants, such as `fix: …`: its hooks run on these commits too. A finished
+task is added to a new branch, `aoa/<run-id>`, only if your tests pass with it **and** everything added before it, so
+two changes that each work alone and break together do not both land. Agents start from your last commit. Your
+checked-out files, your branch and your uncommitted changes are not touched, and nothing is pushed: you look at the
+branch and merge it.
 
 | Flag | Default | |
 |---|---|---|

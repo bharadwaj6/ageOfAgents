@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +61,7 @@ func TestWorktreeCommitAndMergeIntoMain(t *testing.T) {
 		t.Error("file should not be on main before merge")
 	}
 
-	mergeSHA, err := repo.Merge(ctx, "aoa/t1", "merge: t1")
+	mergeSHA, err := repo.Merge(ctx, "aoa/t1", "t1")
 	if err != nil || mergeSHA == "" {
 		t.Fatalf("Merge: sha=%q err=%v", mergeSHA, err)
 	}
@@ -308,4 +309,65 @@ func TestGitWaitsForAWorktreeBeingCreated(t *testing.T) {
 	finish.Reset(60 * time.Millisecond)
 	_, err = ListWorktrees(ctx, repo.Dir)
 	require.NoError(t, err)
+}
+
+// Many projects have a hook that refuses a commit message it does not like. A
+// merge has to get past the usual ones, and past none by going around it.
+func TestMergePassesTheProjectsCommitRules(t *testing.T) {
+	requireGit(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("the hooks in this test are shell scripts")
+	}
+	const typed = `^(feat|fix|docs|refactor|test|build|ci|chore)(\([a-z]+\))?: `
+	rule := func(pattern string) string {
+		return "grep -qE '" + pattern + "' \"$1\" || { echo 'the rule says no'; exit 1; }\n"
+	}
+	for _, tc := range []struct {
+		name, hook, script string
+		subject            string // empty: the merge is refused
+	}{
+		{"no rule", "", "", "Merge branch 't1'"},
+		{"a type, or a merge", "commit-msg", rule("^Merge branch |" + typed), "Merge branch 't1'"},
+		{"a type, always", "commit-msg", rule(typed), "chore: merge t1"},
+		{"a ticket number, or a merge", "commit-msg", rule("^(Merge |PROJ-[0-9]+)"), "Merge branch 't1'"},
+		{"something aoa cannot know", "commit-msg", rule("^PROJ-[0-9]+"), ""},
+		{"a check of the merge itself", "pre-merge-commit", "echo 'the rule says no'; exit 1\n", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			base := t.TempDir()
+			repo, err := InitRepo(ctx, filepath.Join(base, "repo"))
+			require.NoError(t, err)
+			wt, err := repo.AddWorktree(ctx, filepath.Join(base, "wt"), "aoa/t1")
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(wt.Path, "feature.txt"), []byte("hello\n"), 0o644))
+			_, _, err = wt.Commit(ctx, "feat: add feature")
+			require.NoError(t, err)
+			before, err := repo.Head(ctx)
+			require.NoError(t, err)
+			if tc.hook != "" {
+				hooks := filepath.Join(repo.Dir, ".git", "hooks")
+				require.NoError(t, os.MkdirAll(hooks, 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(hooks, tc.hook), []byte("#!/bin/sh\n"+tc.script), 0o755))
+			}
+
+			sha, err := repo.Merge(ctx, "aoa/t1", "t1")
+
+			head, herr := repo.Head(ctx)
+			require.NoError(t, herr)
+			if tc.subject == "" {
+				require.ErrorContains(t, err, "the rule says no")
+				require.Equal(t, before, head, "nothing is merged")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, head, sha)
+			subject, err := repo.Subject(ctx, "HEAD")
+			require.NoError(t, err)
+			require.Equal(t, tc.subject, subject)
+			parents, err := git(ctx, repo.Dir, "rev-list", "--parents", "-n1", "HEAD")
+			require.NoError(t, err)
+			require.Len(t, strings.Fields(parents), 3, "it is a merge of two commits")
+		})
+	}
 }

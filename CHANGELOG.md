@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Merge commits read `Merge branch '…'`**, as git writes them, instead of `merge: …`.
+
+### Fixed
+
+- **Tasks land in projects with strict commit rules.** A hook that wants a type on every commit message, such as `fix:`,
+  refused the commits with which `aoa` merges, so nothing could land there.
+
 ## [0.6.1] — 2026-12-25
 
 Better commits from `aoa do`, and a plug-in that starts it without asking twice.

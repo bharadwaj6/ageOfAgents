@@ -199,7 +199,7 @@ func (c *combiner) run(ctx context.Context, out io.Writer) (tip string, err erro
 			b.Status = api.CombineEmpty
 			continue
 		}
-		sha, err := c.repo.Merge(ctx, b.Commit, "merge: "+b.Name)
+		sha, err := c.repo.Merge(ctx, b.Commit, b.Name)
 		var conflict *worktree.ConflictError
 		switch {
 		case errors.As(err, &conflict):
