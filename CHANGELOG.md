@@ -6,14 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-25
+
+Better commits from `aoa do`, and a plug-in that starts it without asking twice.
+
 ### Added
 
 - **Homebrew:** `brew install bharadwaj6/tap/aoa` on macOS.
 
 ### Changed
 
+- **Commits say what was done, not what the agent was told.** The first line of a task is the commit subject as it was
+  written. `aoa` no longer puts `feat:` in front of one that has no type, and no longer copies the rest of the task into
+  the commit. The plug-in tells your agent to start every task with a title in your project's style.
 - **The docs site no longer publishes working notes.** The results of testing with real agents are one short page, the
   roadmap is what is next, open or set aside, and plans, reviews and test protocols are in `docs/notes/`.
+
+### Fixed
+
+- **Starting `aoa` from the plug-in no longer needs an extra permission.** It told the agent to pass long tasks in a way that
+  Claude Code refuses, or asks about, even where `aoa` commands are allowed.
+- **`aoa status` counts the attempt that is still going as such**: "working, attempt 2", not "working after 2 attempts".
 
 ## [0.6.0] — 2026-12-24
 
@@ -608,6 +621,7 @@ Docker sandboxing for the Gate, GitHub Actions integration, and a TLA+ model of 
 
 **Its release notes claim a SWE-bench result that this project cannot support.** See the 0.2.0 entry.
 
+[0.6.1]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.3.0...v0.4.0
