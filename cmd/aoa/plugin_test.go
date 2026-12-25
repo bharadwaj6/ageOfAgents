@@ -73,7 +73,8 @@ func TestPluginSkillsMatchTheCLI(t *testing.T) {
 			require.NoError(t, cmd.Wait(), "%s: aoa %s: %s", path, c[1], out)
 			require.Contains(t, commands, c[1])
 			used = append(used, c[1])
-			args := regexp.MustCompile(`"[^"]*"`).ReplaceAllString(c[2], "") // a task may talk about flags too
+			// A task may talk about flags too, and go on for several lines.
+			args := regexp.MustCompile(`"[^"]*"|'[^']*('|$)`).ReplaceAllString(c[2], "")
 			for _, f := range flags.FindAllStringSubmatch(args, -1) {
 				require.Contains(t, out.String(), "\n  -"+f[1], "%s: aoa %s has no --%s", path, c[1], f[1])
 			}
