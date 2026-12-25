@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] — 2026-12-25
+
+`aoa` works in projects with strict commit rules, and says what a project's hooks refused.
+
 ### Changed
 
 - **Merge commits read `Merge branch '…'`**, as git writes them, instead of `merge: …`.
@@ -14,6 +18,11 @@ All notable changes to this project are documented here. The format follows
 
 - **Tasks land in projects with strict commit rules.** A hook that wants a type on every commit message, such as `fix:`,
   refused the commits with which `aoa` merges, so nothing could land there.
+- **A task whose commit message is refused stops there.** The message is the first line of the task, so another attempt
+  cost as much again and was refused again. Changes that a hook refuses, such as badly formatted code, still go back to
+  the agent.
+- **You see what the hook said** when a project refuses a commit or a merge. `aoa do` showed only the `git` command, or
+  called a refused merge a conflict.
 
 ## [0.6.1] — 2026-12-25
 
@@ -630,6 +639,7 @@ Docker sandboxing for the Gate, GitHub Actions integration, and a TLA+ model of 
 
 **Its release notes claim a SWE-bench result that this project cannot support.** See the 0.2.0 entry.
 
+[0.6.2]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/bharadwaj6/ageOfAgents/compare/v0.4.0...v0.5.0
