@@ -454,7 +454,11 @@ func renderRun(v api.StatusView, ws workspace) string {
 			}
 			fmt.Fprintf(&b, "  %s  %s\n      %s", strings.TrimPrefix(strings.TrimPrefix(t.ID, g.ID), "/"), shortTitle(t.Title), mark)
 			if t.Attempts > 1 {
-				fmt.Fprintf(&b, " after %d attempts", t.Attempts)
+				words := " after %d attempts"
+				if strings.HasPrefix(mark, "▸") { // the last of them is still going
+					words = ", attempt %d"
+				}
+				fmt.Fprintf(&b, words, t.Attempts)
 			}
 			if t.FailReason != "" {
 				b.WriteString(": " + plainReason(t.FailReason))
