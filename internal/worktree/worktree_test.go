@@ -371,3 +371,45 @@ func TestMergePassesTheProjectsCommitRules(t *testing.T) {
 		})
 	}
 }
+
+// Whether another attempt can help depends on what a hook refused: the changes,
+// which an agent can put right, or the message, which it did not write.
+func TestCommitTellsARefusedMessageFromRefusedChanges(t *testing.T) {
+	requireGit(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("the hooks in this test are shell scripts")
+	}
+	for _, tc := range []struct {
+		hook    string
+		message bool
+	}{
+		{"pre-commit", false},
+		{"prepare-commit-msg", true},
+		{"commit-msg", true},
+	} {
+		t.Run(tc.hook, func(t *testing.T) {
+			ctx := context.Background()
+			base := t.TempDir()
+			repo, err := InitRepo(ctx, filepath.Join(base, "repo"))
+			require.NoError(t, err)
+			wt, err := repo.AddWorktree(ctx, filepath.Join(base, "wt"), "aoa/t1")
+			require.NoError(t, err)
+			// A commit that went through, as an agent may make one, leaves its message.
+			require.NoError(t, os.WriteFile(filepath.Join(wt.Path, "one.txt"), []byte("1\n"), 0o644))
+			_, _, err = wt.Commit(ctx, "feat: one")
+			require.NoError(t, err)
+			hooks := filepath.Join(repo.Dir, ".git", "hooks")
+			require.NoError(t, os.MkdirAll(hooks, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(hooks, tc.hook), []byte("#!/bin/sh\necho 'the rule says no'\nexit 1\n"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(wt.Path, "two.txt"), []byte("2\n"), 0o644))
+
+			_, changed, err := wt.Commit(ctx, "two")
+
+			var refused *CommitError
+			require.ErrorAs(t, err, &refused)
+			require.False(t, changed)
+			require.Equal(t, tc.message, refused.Message)
+			require.Equal(t, "the rule says no", refused.Output)
+		})
+	}
+}

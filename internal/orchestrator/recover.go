@@ -179,7 +179,7 @@ func (o *Orchestrator) agentFailed(ctx context.Context, j dispatchJob, worker st
 			return
 		}
 	}
-	o.failAttempt(ctx, j, worker, fmt.Sprintf("agent: %v", err), u)
+	o.failAttempt(ctx, j, worker, failure{reason: fmt.Sprintf("agent: %v", err)}, u)
 }
 
 // workplace is where an attempt works: the worktree of the interrupted one before

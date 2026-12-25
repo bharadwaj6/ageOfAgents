@@ -43,7 +43,7 @@ type Outcome struct {
 	Verified    bool     // the candidate passed the Gate (always set when verification ran)
 	MergeCommit string   // set when Merged, or the candidate commit for a passing DryRun
 	Reason      string   // set when !Merged
-	Output      string   // verifier output (when verification ran)
+	Output      string   // verifier output (when verification ran), or git's when it could not merge
 	Conflicts   []string // the files in conflict, when that is why it did not merge
 	// Tree is the git tree hash of the exact content the Gate ran against — the
 	// post-merge state. It is content-addressed, so the same patch over the same
@@ -110,8 +110,7 @@ func (q *Queue) Process(ctx context.Context, p Proposal) (Outcome, error) {
 		if rbErr := q.Repo.ResetHard(ctx, pre); rbErr != nil {
 			return out, fmt.Errorf("rollback after failed merge (%v): %w", err, rbErr)
 		}
-		out.Reason = fmt.Sprintf("merge failed: %v", err)
-		out.Conflicts = conflicts(err)
+		out.notMerged(err)
 		return out, nil
 	}
 
@@ -164,8 +163,7 @@ func (q *Queue) DryRun(ctx context.Context, p Proposal) (Outcome, error) {
 		if rbErr := q.Repo.ResetHard(ctx, pre); rbErr != nil {
 			return out, fmt.Errorf("rollback after failed merge (%v): %w", err, rbErr)
 		}
-		out.Reason = fmt.Sprintf("merge failed: %v", err)
-		out.Conflicts = conflicts(err)
+		out.notMerged(err)
 		return out, nil
 	}
 
@@ -290,13 +288,16 @@ func (q *Queue) ProcessBatch(ctx context.Context, props []Proposal) ([]Outcome, 
 	return outcomes, nil
 }
 
-// conflicts lists the files a failed merge conflicted in.
-func conflicts(err error) []string {
+// notMerged records on out why a merge failed: the two sides are in conflict, or
+// git did not make the merge at all, most often because of a hook of the
+// project's. Then what was said is all there is to go by.
+func (out *Outcome) notMerged(err error) {
 	var c *worktree.ConflictError
 	if errors.As(err, &c) {
-		return c.Files
+		out.Reason, out.Conflicts = fmt.Sprintf("merge failed: %v", err), c.Files
+		return
 	}
-	return nil
+	out.Reason, out.Output = "git could not merge the changes\n"+err.Error(), err.Error()
 }
 
 // overlaps reports whether any of files is already in used.

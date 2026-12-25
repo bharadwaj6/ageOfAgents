@@ -295,8 +295,23 @@ func (r *Repo) DeleteBranch(ctx context.Context, name string) error {
 	return err
 }
 
+// CommitError is Commit's error when git did not make the commit, most often
+// because a hook of the project's refused it.
+type CommitError struct {
+	Message bool   // the changes were fine: it was the message that was refused
+	Output  string // what git and the hooks said
+	Err     error  // git's failure
+}
+
+// Error implements error.
+func (e *CommitError) Error() string { return e.Err.Error() }
+
+// Unwrap implements errors.Unwrap.
+func (e *CommitError) Unwrap() error { return e.Err }
+
 // Commit stages all changes in the worktree and commits them. It reports
-// changed=false (and no error) when there is nothing to commit.
+// changed=false (and no error) when there is nothing to commit, and a
+// *CommitError when git refuses to.
 func (w *Worktree) Commit(ctx context.Context, msg string) (sha string, changed bool, err error) {
 	return commitDir(ctx, w.Path, msg)
 }
@@ -332,8 +347,19 @@ func commitDir(ctx context.Context, dir, msg string) (sha string, changed bool, 
 	if strings.TrimSpace(status) == "" {
 		return "", false, nil
 	}
-	if _, err := git(ctx, dir, "commit", "-m", msg); err != nil {
+	// Git writes this file once the hooks that judge the changes are content, and
+	// before those that judge the message. An earlier commit may have left one.
+	file, err := gitStdout(ctx, dir, "rev-parse", "--path-format=absolute", "--git-path", "COMMIT_EDITMSG")
+	if err != nil {
 		return "", false, err
+	}
+	file = strings.TrimSpace(file)
+	if err := os.Remove(file); err != nil && !os.IsNotExist(err) {
+		return "", false, fmt.Errorf("clear the last commit message: %w", err)
+	}
+	if out, err := git(ctx, dir, "commit", "-m", msg); err != nil {
+		_, serr := os.Stat(file)
+		return "", false, &CommitError{Message: serr == nil, Output: strings.TrimSpace(out), Err: err}
 	}
 	out, err := git(ctx, dir, "rev-parse", "HEAD")
 	if err != nil {
