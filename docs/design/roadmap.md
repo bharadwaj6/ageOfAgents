@@ -7,8 +7,9 @@ What is settled, what is still open, and what would change our minds. For what h
 ## Next
 
 - **Test recovery with Codex on v0.6.0.** See [what has been tested so far](live_eval.md).
-- **Compare `aoa` with one Claude Code session that runs its own subagents**, on the same related tasks. The result will be
-  published either way.
+- **Find out when `aoa` does better than one Claude Code session that runs its own subagents.** On small related tasks
+  [it was a draw](live_eval.md#against-claude-code-with-its-own-subagents). Harder tasks, longer lists and larger models are
+  not tested.
 
 ## Settled
 
