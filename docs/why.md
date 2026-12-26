@@ -93,19 +93,21 @@ and the Copilot coding agent pick the work and sit *above* it, driving the JSON 
 
 Claims should come with their denominators. Here is what has been measured, and how large each sample is.
 
-**`aoa do` with real agents, 24 December 2026.**
+**`aoa do` with real agents, 24 and 26 December 2026.**
 
 | What was tried | Result |
 |---|---|
 | Six open issues of four projects | Claude Code 6 of 6, Codex 6 of 6, all on the first attempt |
-| `aoa` killed, the agent killed, a usage limit, a broken test, no network | Claude Code recovered in 9 of 9 runs, Codex in 3 of 5. Both failures were bugs in `aoa`, fixed in v0.6.0 |
+| `aoa` killed, the agent killed, a usage limit, a broken test, no network | Claude Code recovered in 10 of 10 runs, Codex in 8 of 10. Both failures were bugs in `aoa`, fixed in v0.6.0, and passed when repeated |
 | Finished work lost or repeated | none |
 
-Those two fixes are not tested with Codex yet. Six more runs did not go as planned and are not counted.
+Six more runs did not go as planned. They are not counted, and were repeated.
 
 **Against one Claude Code session with its own subagents, 26 December 2026: a draw.** On four sets of three small related
 tasks, each done twice in each way with Claude Haiku 5.5, the combined result passed the project's tests 8 of 8 times in both,
-and `aoa` cost a third more. What `aoa` adds is recovery when something breaks, not better work when nothing does.
+and `aoa` cost a third more. On a list of six tasks with everything killed twice on the way, both finished 24 of 24 for about
+the same money, once someone told them to carry on. What `aoa` adds is that it gets past a usage limit, a lost connection or a
+dead agent by itself. A single session has not been tested on those.
 [All results](design/live_eval.md).
 
 **Coordination correctness: proven hermetically, on every `make check`.** The invariants I1–I6
