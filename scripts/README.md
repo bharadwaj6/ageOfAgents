@@ -37,4 +37,11 @@ About `live/results-2026-12-26.jsonl`, the comparison with one session of Claude
 - **Both ways ran without `CLAUDE_CODE_SUBAGENT_MODEL`.** `aoa` passes on what is under `env` in your own Claude Code
   settings and the single session does not get it, so take that variable out before you compare them.
 
+**Six tasks, with everything killed twice on the way** (`run.py interrupted`). Fixed on 26 December 2026, before the first
+run: Claude Haiku 5.5 at low effort, four runs with `aoa` and four with one session of Claude Code and its subagents.
+Everything is killed 45 seconds after the start, and again 45 seconds after it was told to carry on. Each time, one command
+has it carry on: `aoa do --resume`, or `claude --resume` with a sentence that says what happened. We count the tasks whose
+hidden test passes, whether the project's own tests pass on the result, the cost and the time. The cost comes from Claude
+Code's transcripts for both, as whatever is killed reports none. A run is left out only if our setup broke it, and we say so.
+
 See [`../docs/notes/swebench.md`](../docs/notes/swebench.md) for the protocol and what has actually been run.
