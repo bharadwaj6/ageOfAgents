@@ -147,7 +147,8 @@ def alone(args, s: dict, repo: Path, env: dict, started: float) -> dict:
               f"is in this directory and `{s['check']}` passes in it.\n\n{tasks}")
     if args.agent == "claude":
         rules = ["Bash(git:*)", *[f"Bash({' '.join(c.split()[:2])}:*)" for c in re.split(r"&&|;", s["check"])]]
-        cmd = ["claude", "--setting-sources", "project", "--permission-mode", "acceptEdits", "--allowedTools", *rules,
+        # auto is its mode for working without anybody there. With acceptEdits its subagents gave up at the first command refused.
+        cmd = ["claude", "--setting-sources", "project", "--permission-mode", "auto", "--allowedTools", *rules,
                "--max-budget-usd", "15", "--output-format", "json", "-p", prompt]
         env = {**env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     else:
