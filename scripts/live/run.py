@@ -9,7 +9,7 @@
     run.py report                          the table of everything recorded so far
 
 Every run gets a new clone, and its result is appended to results.jsonl as soon as it is there. --set NAME picks one
-set, --model NAME the model of Claude Code in either way. The tasks and how they are judged are in tasks.toml.
+set, --model NAME and --effort LEVEL the model and effort of Claude Code in either way. The tasks and how they are judged are in tasks.toml.
 """
 
 import argparse
@@ -372,6 +372,7 @@ def main() -> None:
     ap.add_argument("--fault", choices=FAULTS)
     ap.add_argument("--set")
     ap.add_argument("--model")
+    ap.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--aoa", default=shutil.which("aoa"))
     ap.add_argument("--after", type=float, default=8, help="seconds the second agent works before the fault")
     args = ap.parse_args()
@@ -386,6 +387,8 @@ def main() -> None:
     env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "AOA_")) or k in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN")}
     if args.model:
         env["ANTHROPIC_MODEL"] = args.model
+    if args.effort:
+        env["CLAUDE_CODE_EFFORT_LEVEL"] = args.effort
     for s in sets(args.kind, args.set):
         where = Path(tempfile.mkdtemp(prefix=f"{s['name']}-", dir=WORK))
         repo, started = clone(s, where), time.time()
@@ -398,7 +401,7 @@ def main() -> None:
             out, _ = p.communicate(timeout=5400)
             (where / "stdout").write_text(out)
             got = aoa_result(s, repo, out, started)
-        save({"kind": args.kind, "agent": args.agent, "set": s["name"], "way": args.way, "fault": args.fault, "model": args.model,
+        save({"kind": args.kind, "agent": args.agent, "set": s["name"], "way": args.way, "fault": args.fault, "model": args.model, "effort": args.effort,
               "at": datetime.now().isoformat(timespec="seconds"), "aoa": sh(f"{shlex.quote(args.aoa)} version", where).stdout.strip().split("\n")[0], "dir": where.name, **got})
 
 
