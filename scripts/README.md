@@ -27,4 +27,14 @@ why its numbers are not quoted anywhere.
 In `live/results-2026-12-24.jsonl`, the Codex `tests` run says `"passed": true` although only one of its two tasks
 landed. It counts as failed; `run.py` now checks for that.
 
+About `live/results-2026-12-26.jsonl`, the comparison with one session of Claude Code:
+
+- **The two tasks not accepted are a gap in the test.** `usage_2_test.go` gives a flag an empty default that is not among
+  its allowed values, and the task does not say what happens then. Both times the session made that an error. With a default
+  from the list, both pass. The test is left as it was.
+- **The single session runs in Claude Code's `auto` permission mode**, and `aoa` starts its agents the way it always does.
+  A first run of the session with `acceptEdits` is left out: its subagents were refused the commands to test their work.
+- **Both ways ran without `CLAUDE_CODE_SUBAGENT_MODEL`.** `aoa` passes on what is under `env` in your own Claude Code
+  settings and the single session does not get it, so take that variable out before you compare them.
+
 See [`../docs/notes/swebench.md`](../docs/notes/swebench.md) for the protocol and what has actually been run.

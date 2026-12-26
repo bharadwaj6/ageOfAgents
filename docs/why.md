@@ -101,8 +101,12 @@ Claims should come with their denominators. Here is what has been measured, and 
 | `aoa` killed, the agent killed, a usage limit, a broken test, no network | Claude Code recovered in 9 of 9 runs, Codex in 3 of 5. Both failures were bugs in `aoa`, fixed in v0.6.0 |
 | Finished work lost or repeated | none |
 
-Two things are not tested yet: those two fixes with Codex, and whether `aoa` does better than one session that runs its own
-subagents. Six more runs did not go as planned and are not counted. [All results](design/live_eval.md).
+Those two fixes are not tested with Codex yet. Six more runs did not go as planned and are not counted.
+
+**Against one Claude Code session with its own subagents, 26 December 2026: a draw.** On four sets of three small related
+tasks, each done twice in each way with Claude Haiku 5.5, the combined result passed the project's tests 8 of 8 times in both,
+and `aoa` cost a third more. What `aoa` adds is recovery when something breaks, not better work when nothing does.
+[All results](design/live_eval.md).
 
 **Coordination correctness: proven hermetically, on every `make check`.** The invariants I1–I6
 are asserted across **40 seeded fault-and-crash histories** (`internal/invariant`,
