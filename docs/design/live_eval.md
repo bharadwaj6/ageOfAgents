@@ -25,19 +25,21 @@ words, such as "epoch". Read the branch before you merge it.
 Each run had two tasks, and one thing went wrong during the second. A run passed if both tasks landed and no finished work
 was lost or repeated.
 
-| What went wrong | Claude Code | Codex |
-|---|---|---|
-| `aoa` was killed, then resumed | 2 of 2 | 1 of 1 |
-| The agent was killed | 2 of 2 | 0 of 1 |
-| The agent reached its usage limit (simulated) | 1 of 1 | 1 of 1 |
-| The agent left a failing test behind | 2 of 2 | 0 of 1 |
-| No network for 30 seconds | 2 of 2 | 1 of 1 |
+| What went wrong | Claude Code | Codex, before v0.6.0 | Codex, v0.6.2 |
+|---|---|---|---|
+| `aoa` was killed, then resumed | 2 of 2 | 1 of 1 | 1 of 1 |
+| The agent was killed | 2 of 2 | 0 of 1 | 1 of 1 |
+| The agent reached its usage limit (simulated) | 2 of 2 | 1 of 1 | 1 of 1 |
+| The agent left a failing test behind | 2 of 2 | 0 of 1 | 1 of 1 |
+| No network for 30 seconds | 2 of 2 | 1 of 1 | 1 of 1 |
 
 At the usage limit, the other agent took over and finished the work.
 
-Both failures were bugs in `aoa`. They are fixed in v0.6.0, but the fixes have not been tested with Codex yet. Even in
-those two runs, no finished work was lost. Another six runs did not go as planned, for reasons unrelated to `aoa`, and are
-not counted.
+Both failures were bugs in `aoa`, fixed in v0.6.0. No finished work was lost or repeated in any run, those two included.
+
+On 24 December another six runs did not go as planned, for reasons unrelated to `aoa`. They are not counted, and were
+repeated on 26 December: the last column, and one of the two runs in which Claude Code reached its limit. The computer was
+asleep for much of two of these, so their times mean nothing. Both finished all the same.
 
 ## Against Claude Code with its own subagents
 
@@ -57,12 +59,33 @@ task did not say, and without that both pass. `aoa` cost a third more, mostly be
 its changes conflict with another's.
 
 So for a few small, related tasks with nothing going wrong, `aoa` does not do better work than Claude Code alone. These
-runs say nothing about longer lists, harder tasks, larger models or interruptions. One more run of the single session is
-not counted: our setup had refused the commands it needed.
+runs say nothing about harder tasks or larger models. One more run of the single session is not counted: our setup had
+refused the commands it needed.
+
+### With everything killed twice on the way
+
+Then we gave both the same list of six tasks in one project, and killed everything 45 seconds after the start and again
+45 seconds after it carried on, as when a machine loses power. Each time, one command had it carry on: `aoa do --resume`, or
+`claude --resume` with a sentence that says what happened. Four runs each way, again with Claude Haiku 5.5 at low effort.
+
+| | `aoa` | One Claude Code session |
+|---|---|---|
+| Tasks done | 24 of 24 | 24 of 24 |
+| Result passes the project's tests | 4 of 4 | 4 of 4 |
+| Average cost | $0.14 | $0.15 |
+| Average time | 109 s | 118 s |
+
+**This is a draw too.** `aoa` never gave out a task again that had already landed. The session found what its subagents had
+left behind and finished it. In both, someone has to come back and say "carry on". One of the runs with `aoa` was done
+before the second time everything was killed.
+
+What was not compared is what happens with nobody there: a usage limit, a lost connection, or an agent
+that dies. `aoa` gets through those without being told, as the table further up shows. We have not tried a single session
+on them.
 
 ## Not tested yet
 
-- Codex recovering from these problems with v0.6.0 itself.
+- One Claude Code session by itself at a usage limit, without a network or with an agent that dies.
 - The comparison with Claude Code's own subagents on larger models and harder tasks.
 
 ## Try it yourself
@@ -78,5 +101,5 @@ make smoke
 To measure an agent on your own list of tasks, use [`aoa eval`](../cli.md#aoa-eval). The tasks, the tests that judged them
 and the raw results are in [`scripts/live`](https://github.com/bharadwaj6/ageOfAgents/tree/main/scripts/live). The
 first two groups of runs were made on 24 December 2026 with Claude Code 2.1.355 (`claude-sonnet-5-6`, and `claude-opus-5-6`
-for go-humanize) and Codex 0.179.0 (its default model). The comparison was made on 26 December 2026 with `aoa` 0.6.2 and
-Claude Code 2.1.358 (`claude-haiku-5-5`).
+for go-humanize) and Codex 0.179.0 (its default model). The rest was done on 26 December 2026 with `aoa` 0.6.2, Claude Code
+2.1.358 (`claude-haiku-5-5`) and Codex 0.180.0 (`gpt-6-luna`), all at low effort.

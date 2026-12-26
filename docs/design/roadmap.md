@@ -6,10 +6,9 @@ What is settled, what is still open, and what would change our minds. For what h
 
 ## Next
 
-- **Test recovery with Codex on v0.6.0.** See [what has been tested so far](live_eval.md).
 - **Find out when `aoa` does better than one Claude Code session that runs its own subagents.** On small related tasks
-  [it was a draw](live_eval.md#against-claude-code-with-its-own-subagents). Harder tasks, longer lists and larger models are
-  not tested.
+  [it was a draw](live_eval.md#against-claude-code-with-its-own-subagents), and also when everything was killed on the way.
+  Failures with nobody there to say "carry on", harder tasks and larger models are not tested.
 
 ## Settled
 
@@ -27,9 +26,10 @@ Changing one of these needs a new decision record:
 
 ## Open question
 
-**How much does running your tests before each merge improve results at scale?** It is not known yet. In a pilot on 10
-SWE-bench problems with two agents, the tests rejected none of 20 proposed changes, which is too few to measure
-([#103](https://github.com/bharadwaj6/ageOfAgents/issues/103)).
+**How much does running your tests before each merge improve results at scale?** It is not known. In a pilot on 10
+SWE-bench problems with two agents, the tests rejected none of 20 proposed changes, which is too few to measure, so we
+stopped there ([#103](https://github.com/bharadwaj6/ageOfAgents/issues/103)). It is worth another try with work in which
+the tests reject more.
 
 ## Not scheduled
 

@@ -43,5 +43,9 @@ Everything is killed 45 seconds after the start, and again 45 seconds after it w
 has it carry on: `aoa do --resume`, or `claude --resume` with a sentence that says what happened. We count the tasks whose
 hidden test passes, whether the project's own tests pass on the result, the cost and the time. The cost comes from Claude
 Code's transcripts for both, as whatever is killed reports none. A run is left out only if our setup broke it, and we say so.
+None was. One run with `aoa` was done before the second kill (`"cuts": 1`).
+
+The computer slept during two of the failure runs of that day, `network` with Codex and `limit` with Claude Code, so their
+`seconds` mean nothing.
 
 See [`../docs/notes/swebench.md`](../docs/notes/swebench.md) for the protocol and what has actually been run.
