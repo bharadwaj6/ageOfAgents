@@ -193,3 +193,10 @@ text = "Add func OnOff(b bool) string in a new file onoff.go. It returns \"on\" 
 accept = "small_2_test.go"
 as = "zz_accept_test.go"
 run = "go test -run TestAccept ."
+
+# Six tasks in one project, for the runs in which everything is killed on the way. They are the tasks of three sets above.
+
+[[set]]
+name = "six"
+kind = "interrupted"
+of = ["small", "ordinals", "issues-humanize"]

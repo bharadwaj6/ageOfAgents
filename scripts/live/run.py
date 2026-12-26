@@ -6,10 +6,12 @@
     run.py related --agent claude --way aoa|alone
                                            three related tasks: aoa, or one session with its own subagents
     run.py fault   --agent claude --fault kill-aoa|kill-agent|limit|tests|network
+    run.py interrupted --agent claude --way aoa|alone
+                                           six tasks, and everything is killed twice on the way: --cuts SECONDS,SECONDS
     run.py report                          the table of everything recorded so far
 
 Every run gets a new clone, and its result is appended to results.jsonl as soon as it is there. --set NAME picks one
-set, --model NAME and --effort LEVEL the model and effort of Claude Code in either way. The tasks and how they are judged are in tasks.toml.
+set, --model NAME the model of --agent, --other-model NAME that of the agent that takes over from it, and --effort LEVEL the effort of both. The tasks and how they are judged are in tasks.toml.
 """
 
 import argparse
@@ -27,6 +29,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -51,7 +54,12 @@ def must(cmd: str, cwd: Path) -> str:
 
 def sets(kind: str | None, name: str | None) -> list[dict]:
     with open(HERE / "tasks.toml", "rb") as f:
-        found = [s for s in tomllib.load(f)["set"] if kind in (None, s["kind"]) and name in (None, s["name"])]
+        every = tomllib.load(f)["set"]
+    for s in every:
+        if "of" in s:  # the tasks of other sets on the same commit, as one list
+            parts = [next(o for o in every if o["name"] == n) for n in s["of"]]
+            s |= {k: parts[0][k] for k in ("repo", "commit", "check")} | {"task": [t for o in parts for t in o["task"]]}
+    found = [s for s in every if kind in (None, s["kind"]) and name in (None, s["name"])]
     return found or sys.exit(f"no set {name!r} of kind {kind}")
 
 
@@ -140,7 +148,8 @@ def aoa_result(s: dict, repo: Path, out: str, started: float) -> dict:
 # --- one session, with its own subagents ----------------------------------------------------------------------------
 
 
-def alone(args, s: dict, repo: Path, env: dict, started: float) -> dict:
+def session(args, s: dict, repo: Path) -> list[str]:
+    """The command that starts one session on the whole set."""
     tasks = "\n".join(f"{i}. {t['text']}" for i, t in enumerate(s["task"], 1))
     prompt = (f"Do these {len(s['task'])} tasks in this repository. Give each one to a subagent of its own, all at the same time, "
               f"each in its own git worktree. Then bring their work together here, in {repo}. You are done when all of it "
@@ -148,13 +157,15 @@ def alone(args, s: dict, repo: Path, env: dict, started: float) -> dict:
     if args.agent == "claude":
         rules = ["Bash(git:*)", *[f"Bash({' '.join(c.split()[:2])}:*)" for c in re.split(r"&&|;", s["check"])]]
         # auto is its mode for working without anybody there. With acceptEdits its subagents gave up at the first command refused.
-        cmd = ["claude", "--setting-sources", "project", "--permission-mode", "auto", "--allowedTools", *rules,
-               "--max-budget-usd", "15", "--output-format", "json", "-p", prompt]
-        env = {**env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-    else:
-        # Its sandbox keeps it from writing .git, so its subagents share the directory. It is told so by being let find out.
-        cmd = ["codex", "exec", "--json", "--sandbox", "workspace-write", prompt]
-    p = subprocess.run(cmd, cwd=repo, env=env, text=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=5400, check=False)
+        return ["claude", "--setting-sources", "project", "--permission-mode", "auto", "--allowedTools", *rules,
+                "--max-budget-usd", "15", "--output-format", "json", "-p", prompt]
+    # Its sandbox keeps it from writing .git, so its subagents share the directory. It is told so by being let find out.
+    return ["codex", "exec", "--json", "--sandbox", "workspace-write", prompt]
+
+
+def alone(args, s: dict, repo: Path, env: dict, started: float) -> dict:
+    env = {**env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+    p = subprocess.run(session(args, s, repo), cwd=repo, env=env, text=True, stdin=subprocess.DEVNULL, capture_output=True, timeout=5400, check=False)
     (repo.parent / "stdout").write_text(p.stdout)
     (repo.parent / "stderr").write_text(p.stderr)
     usd = used = 0
@@ -172,6 +183,13 @@ def alone(args, s: dict, repo: Path, env: dict, started: float) -> dict:
 
 
 # --- faults ----------------------------------------------------------------------------------------------------------
+
+CODEX = r'''#!/usr/bin/env python3
+# Stands before the real codex on PATH, for what Claude Code takes from the environment: the model and the effort.
+import os, sys
+real, more, args = {real!r}, {more!r}, sys.argv[1:]
+os.execv(real, [real, *(more if "exec" in args else []), *args])
+'''
 
 SHIM = r'''#!/usr/bin/env python3
 # Stands before the real {name} on PATH: counts its starts, and has the second one go wrong.
@@ -287,7 +305,7 @@ def fault_run(args, s: dict, repo: Path, env: dict, started: float) -> dict:
     bin.mkdir()
     starts.mkdir()
     for name, work in (("claude", '"-p" in args'), ("codex", '"exec" in args')):
-        real = shutil.which(name) or "/usr/bin/false"
+        real = shutil.which(name, path=env["PATH"]) or "/usr/bin/false"
         fault = args.fault if name == args.agent else ""
         (bin / name).write_text(SHIM.format(name=name, real=real, dir=str(starts) if fault else str(starts) + "." + name, fault=fault, work=work, limit=limit_message(args.agent)))
         (bin / name).chmod(0o755)
@@ -339,6 +357,91 @@ def fault_run(args, s: dict, repo: Path, env: dict, started: float) -> dict:
     return got
 
 
+# --- everything goes down on the way ------------------------------------------------------------------------------------
+
+CARRY_ON = "The machine went down while you were working, and is back. Carry on, and finish all the tasks."
+
+
+def power_cut(p: subprocess.Popen) -> None:
+    """Kill p and everything below it at once, so that none of it sees another part go."""
+    os.kill(p.pid, signal.SIGSTOP)
+    below: dict[int, list[int]] = {}
+    for line in subprocess.run(["ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=True).stdout.splitlines():
+        pid, parent = map(int, line.split())
+        below.setdefault(parent, []).append(pid)
+    tree = [p.pid]
+    for pid in tree:
+        tree += below.get(pid, [])
+    for pid in tree:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    p.wait()
+
+
+def spent(where: Path) -> dict:
+    """What Claude Code used below a directory, going by its transcripts: a session that was killed reports nothing.
+    For the 17 finished runs of 26 December 2026 this is what they reported, to the hundredth of a cent."""
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    said, helpers = {}, 0
+    for d in (home / "projects").glob(re.sub(r"[^A-Za-z0-9]", "-", str(where)) + "*"):
+        helpers += len(list(d.glob("*/subagents/**/*.jsonl")))
+        for line in (line for f in d.rglob("*.jsonl") for line in f.read_text().splitlines()):
+            try:
+                m = json.loads(line).get("message") or {}
+            except ValueError:
+                continue  # it was being written when it was killed
+            if m.get("role") == "assistant" and m.get("usage"):
+                said[m["id"]] = m
+    usd = used = 0
+    for m in said.values():
+        if m["model"] == "<synthetic>":
+            continue
+        if m["model"] != "claude-haiku-5-5":
+            sys.exit(f"no price for {m['model']}")
+        u = m["usage"]
+        hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens", 0)
+        new, short, old = u["input_tokens"], u.get("cache_creation_input_tokens", 0) - hour, u.get("cache_read_input_tokens", 0)
+        long = 5 if new + short + hour + old > 100_000 else 1  # its price for a long prompt
+        usd += long * (new * 0.10 + short * 0.125 + hour * 0.20 + old * 0.01 + u["output_tokens"] * 0.50) / 1e6
+        used += tokens(u)
+    return {"usd": round(usd, 4), "tokens": used, "subagents": helpers}
+
+
+def interrupted_run(args, s: dict, repo: Path, env: dict, started: float) -> dict:
+    """The same for both ways: everything is killed after so many seconds, and one command has it carry on."""
+    where, cuts = repo.parent, [float(c) for c in args.cuts.split(",")]
+    if args.way == "aoa":
+        start = [args.aoa, "do", "--json", "--agent", args.agent, "--check", s["check"], *[t["text"] for t in s["task"]]]
+        again = [args.aoa, "do", "--resume", "--json"]
+    else:
+        env, me = {**env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}, str(uuid.uuid4())
+        one = session(args, s, repo)
+        start, again = [*one[:-2], "--session-id", me, *one[-2:]], [*one[:-2], "--resume", me, "-p", CARRY_ON]
+    hit, landed = 0, []
+    with open(where / "stdout", "w") as out, open(where / "stderr", "w") as err:
+        p = subprocess.Popen(start, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+        for seconds in cuts:
+            try:
+                p.wait(seconds)
+                break  # done before the cut
+            except subprocess.TimeoutExpired:
+                power_cut(p)
+            hit += 1
+            landed.append(sum(e["type"] == "Merged" for e in events(repo)))
+            p = subprocess.Popen(again, cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+        p.wait(3600)
+    seconds = round(time.time() - started)
+    if args.way == "aoa":
+        got = aoa_result(s, repo, (where / "stdout").read_text(), started)
+        order = [(e["type"], e["payload"]["ticket_id"]) for e in events(repo) if e["type"] in ("WorkStarted", "Merged")]
+        got |= {"landed_before": landed, "twice": sum(("Merged", t) in order[:i] for i, (_, t) in enumerate(order))}
+    else:
+        got = judge(s, repo)
+    return {**got, "exit": p.returncode, "cuts": hit, **spent(where), "seconds": seconds}
+
+
 # --- commands -----------------------------------------------------------------------------------------------------------
 
 
@@ -349,7 +452,8 @@ def selftest(args) -> None:
         with tempfile.TemporaryDirectory(dir=WORK) as d:
             repo = clone(s, Path(d))
             before = judge(s, repo)
-            must(f"git apply {shlex.quote(str(HERE / 'testdata/solutions' / s['name']))}.patch", repo)
+            for name in s.get("of", [s["name"]]):
+                must(f"git apply {shlex.quote(str(HERE / 'testdata/solutions' / name))}.patch", repo)
             after = judge(s, repo)
         ok = not any(before["accepted"]) and before["check"] and all(after["accepted"]) and after["check"]
         bad += not ok
@@ -365,16 +469,32 @@ def report() -> None:
               f"| {'yes' if r['check'] else 'no'} | {r.get('attempts', '')} | {r['usd']:.2f} | {r['tokens']:,} | {r['seconds']} |")
 
 
+def tuned(args, where: Path, env: dict) -> dict:
+    """The environment in which both agents use the model and effort asked for, and not those of whoever runs this."""
+    model = {args.agent: args.model, OTHER[args.agent]: args.other_model}
+    env = env | {k: v for k, v in (("ANTHROPIC_MODEL", model["claude"]), ("CLAUDE_CODE_EFFORT_LEVEL", args.effort)) if v}
+    more = [a for k, v in (("model", model["codex"]), ("model_reasoning_effort", args.effort)) if v for a in ("-c", f"{k}={json.dumps(v)}")]
+    if not more or not shutil.which("codex"):
+        return env
+    first = where / "codex-as"
+    first.mkdir()
+    (first / "codex").write_text(CODEX.format(real=shutil.which("codex"), more=more))
+    (first / "codex").chmod(0o755)
+    return {**env, "PATH": f"{first}:{env['PATH']}"}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("kind", choices=["selftest", "single", "related", "fault", "report"])
+    ap.add_argument("kind", choices=["selftest", "single", "related", "fault", "interrupted", "report"])
     ap.add_argument("--agent", choices=["claude", "codex"])
     ap.add_argument("--way", choices=["aoa", "alone"], default="aoa")
     ap.add_argument("--fault", choices=FAULTS)
     ap.add_argument("--set")
     ap.add_argument("--model")
+    ap.add_argument("--other-model")
     ap.add_argument("--effort", choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--aoa", default=shutil.which("aoa"))
+    ap.add_argument("--cuts", default="45,45", help="seconds until everything is killed, from the start and from each time it carries on")
     ap.add_argument("--after", type=float, default=8, help="seconds the second agent works before the fault")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
@@ -385,16 +505,15 @@ def main() -> None:
     if not args.agent or not args.aoa or (args.kind == "fault") != bool(args.fault):
         ap.error("--agent, an aoa binary and, for fault, --fault are needed")
     # What a session of Claude Code leaves in the environment of its commands would change how the agents behave.
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "AOA_")) or k in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN")}
-    if args.model:
-        env["ANTHROPIC_MODEL"] = args.model
-    if args.effort:
-        env["CLAUDE_CODE_EFFORT_LEVEL"] = args.effort
+    base = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "AOA_")) or k in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN")}
     for s in sets(args.kind, args.set):
         where = Path(tempfile.mkdtemp(prefix=f"{s['name']}-", dir=WORK))
+        env = tuned(args, where, base)
         repo, started = clone(s, where), time.time()
         if args.kind == "fault":
             got = fault_run(args, s, repo, env, started)
+        elif args.kind == "interrupted":
+            got = interrupted_run(args, s, repo, env, started)
         elif args.way == "alone":
             got = alone(args, s, repo, env, started)
         else:
@@ -402,7 +521,7 @@ def main() -> None:
             out, _ = p.communicate(timeout=5400)
             (where / "stdout").write_text(out)
             got = aoa_result(s, repo, out, started)
-        save({"kind": args.kind, "agent": args.agent, "set": s["name"], "way": args.way, "fault": args.fault, "model": args.model, "effort": args.effort,
+        save({"kind": args.kind, "agent": args.agent, "set": s["name"], "way": args.way, "fault": args.fault, "model": args.model, "other_model": args.other_model, "effort": args.effort,
               "at": datetime.now().isoformat(timespec="seconds"), "aoa": sh(f"{shlex.quote(args.aoa)} version", where).stdout.strip().split("\n")[0], "dir": where.name, **got})
 
 
