@@ -89,8 +89,19 @@ The design is [ADR 024](design/adr/024-an-interruption-is-not-a-failure.md).
 **Where things are.** Everything about a run is in `.aoa/runs/<run-id>/`, which git ignores. It is an
 ordinary workspace, so every command below works on it. `aoa status` shows the latest run, and
 `aoa status <run-id>` any other; `wait`, `cancel`, `amend` and `approve` find a run by its id. The work of
-a task that failed is kept there and `aoa status` says where. To forget a run, delete its directory and run
-`git worktree prune`.
+a task that failed is kept there and `aoa status` says where.
+
+**Forgetting a run.** A finished run takes up some tens of kilobytes, so there is no need to clean up after each one. A run
+with a failed task, or one that was stopped, also keeps a copy of your project for each unfinished task, and that
+task's branch. To delete a run that is no longer going, and that work with it:
+
+```bash
+rm -r .aoa/runs/<run-id>
+git worktree prune
+git branch -D $(git branch --list --format='%(refname:short)' 'aoa/<run-id>-*')   # only if a task did not land
+```
+
+The branch with the tasks that landed, `aoa/<run-id>`, stays.
 
 Exits `0` if every task landed, `1` if any did not, `2` for a usage error, `75` if that run is already
 going in another process, and `130` if it was interrupted. The design is
